@@ -77,7 +77,7 @@ function defaultText() {
 }
 
 function renderSvg(text) {
-    return svgCaptcha(text, { width: 200, height: 70, fontSize: 64, noise: 3, color: false, background: '#ffffff' });
+    return svgCaptcha(text, { width: 200, height: 70, fontSize: 64, noise: 3, color: false });
 }
 
 module.exports = { CaptchaService, MAX_ATTEMPTS };

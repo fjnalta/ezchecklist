@@ -1,1 +1,67 @@
 <!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <title>ezChecklist</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Checklisten und Einkaufslisten gemeinsam führen, live auf allen Geräten.">
+    <meta name="theme-color" content="#333333">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex">
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.ico" sizes="48x48">
+    <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="ezChecklist">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="format-detection" content="telephone=no">
+
+    <link rel="preload" href="/fonts/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/style.css">
+    <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+    <a class="skip" href="#main">Zum Inhalt springen</a>
+
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="/">
+                <img src="/img/logo.svg" alt="" width="36" height="38">
+                <span><b>Ez</b>Checklist</span>
+            </a>
+            <nav id="nav" aria-label="Hauptmenü"></nav>
+        </div>
+    </header>
+
+    <div id="status" role="status"></div>
+
+    <main id="main" tabindex="-1">
+        <noscript><p class="empty">ezChecklist braucht JavaScript. Bitte aktiviere es in deinem Browser.</p></noscript>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <div class="footer-home">
+                <a href="https://ezlife.eu"><img src="/img/ezlife-logo.svg" alt="ezlife.eu" width="86" height="80"></a>
+                <p>ezlife.eu, 76829 Landau<br>Germany</p>
+            </div>
+            <picture>
+                <source srcset="/img/ezlife-sloth-dark.svg" media="(prefers-color-scheme: dark)">
+                <img class="footer-sloth" src="/img/ezlife-sloth.svg" alt="" width="129" height="170">
+            </picture>
+        </div>
+        <div class="signature">
+            <div class="signature-inner">
+                <p>Created by <a href="https://ezlife.eu/about">Philipp Minges</a></p>
+                <p><a href="https://ezlife.eu/about">Impressum</a> <a href="https://ezlife.eu/privacy">Datenschutz</a></p>
+                <p>Designed by <a href="https://ezlife.eu">ezlife.eu</a></p>
+            </div>
+        </div>
+    </footer>
+
+    <div id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

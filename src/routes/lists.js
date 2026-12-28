@@ -17,13 +17,13 @@ function itemRoutes(items) {
 
     router.post('/', async (req, res) => {
         const b = v.body(req, ['id', 'name', 'quantity', 'done']);
-        const { item, created } = await items.create(req.listRef, {
+        const { item, created, version } = await items.create(req.listRef, {
             id: v.uuid(b.id, 'id'),
             name: v.itemName(b.name),
             quantity: v.itemQuantity(b.quantity),
             done: b.done === undefined ? false : v.boolean(b.done, 'done'),
         });
-        res.status(created ? 201 : 200).json({ item });
+        res.status(created ? 201 : 200).json({ item, version });
     });
 
     router.patch('/:itemId', async (req, res) => {
@@ -39,12 +39,11 @@ function itemRoutes(items) {
             if (e.name !== undefined) expected.name = v.itemName(e.name);
             if (e.quantity !== undefined) expected.quantity = v.itemQuantity(e.quantity);
         }
-        res.json({ item: await items.update(req.listRef, v.uuid(req.params.itemId, 'id'), changes, expected) });
+        res.json(await items.update(req.listRef, v.uuid(req.params.itemId, 'id'), changes, expected));
     });
 
     router.delete('/:itemId', async (req, res) => {
-        await items.remove(req.listRef, v.uuid(req.params.itemId, 'id'));
-        res.status(204).end();
+        res.json(await items.remove(req.listRef, v.uuid(req.params.itemId, 'id')));
     });
 
     return router;

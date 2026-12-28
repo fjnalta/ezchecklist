@@ -49,7 +49,7 @@ class ItemService {
             );
             return { item: present(await this.find(conn, id)), created: true };
         });
-        return { item: result.item, created: result.created };
+        return { item: result.item, created: result.created, version: result.version };
     }
 
     /**
@@ -59,7 +59,7 @@ class ItemService {
      * nothing is overwritten and a conflict is reported instead.
      */
     async update(ref, itemId, changes, expected = {}) {
-        const { item } = await this.write(ref, async (conn, list) => {
+        const { item, version } = await this.write(ref, async (conn, list) => {
             const current = await this.find(conn, itemId);
             if (!current || current.listId !== list.id) throw itemNotFound();
 
@@ -83,14 +83,15 @@ class ItemService {
             );
             return { item: present(await this.find(conn, itemId)) };
         });
-        return item;
+        return { item, version };
     }
 
     async remove(ref, itemId) {
-        await this.write(ref, async (conn, list) => {
+        const { version } = await this.write(ref, async (conn, list) => {
             const [result] = await conn.execute('DELETE FROM list_items WHERE id = ? AND list_id = ?', [itemId, list.id]);
             return { unchanged: result.affectedRows === 0 };
         });
+        return { version };
     }
 
     async find(conn, id) {
@@ -106,7 +107,7 @@ class ItemService {
             if (!r.unchanged) {
                 await conn.execute('UPDATE lists SET version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [list.id]);
             }
-            return { listId: list.id, result: r };
+            return { listId: list.id, result: { ...r, version: list.version + (r.unchanged ? 0 : 1) } };
         });
         if (!result.unchanged) await this.hub.listChanged(listId);
         return result;

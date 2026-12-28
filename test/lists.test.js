@@ -82,7 +82,7 @@ describe('items', () => {
         assert.deepEqual([body.item.name, body.item.quantity, body.item.done], ['Mehl', null, true]);
         const overview = (await c.owner.get('/api/lists')).body.lists.find((l) => l.id === list.id);
         assert.deepEqual([overview.total, overview.done], [1, 1]);
-        assert.equal((await c.owner.delete(`${base}/items/${item.id}`)).status, 204);
+        assert.equal((await c.owner.delete(`${base}/items/${item.id}`)).status, 200);
         assert.equal((await c.owner.get(base)).body.list.items.length, 0);
     });
 
@@ -99,8 +99,8 @@ describe('items', () => {
         assert.equal(before2.items.length, 1);
         await c.owner.patch(`${base}/items/${body.id}`, { done: false });
         assert.equal((await c.owner.get(base)).body.list.version, before2.version, 'no change, no new version');
-        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 204);
-        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 204);
+        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 200);
+        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 200);
     });
 
     test('invalid input is rejected', async () => {
@@ -129,7 +129,7 @@ describe('permissions', () => {
             ['GET list', (u, s) => u.get(s.base), [200, 200, 200, 404, 401]],
             ['POST item', (u, s) => u.post(`${s.base}/items`, { id: randomUUID(), name: 'x' }), [201, 201, 403, 404, 401]],
             ['PATCH item', (u, s) => u.patch(`${s.base}/items/${s.item.id}`, { done: true }), [200, 200, 403, 404, 401]],
-            ['DELETE item', (u, s) => u.delete(`${s.base}/items/${s.item.id}`), [204, 204, 403, 404, 401]],
+            ['DELETE item', (u, s) => u.delete(`${s.base}/items/${s.item.id}`), [200, 200, 403, 404, 401]],
             ['PATCH list', (u, s) => u.patch(s.base, { name: 'x' }), [200, 403, 403, 404, 401]],
             ['PATCH visibility', (u, s) => u.patch(s.base, { visibility: 'public' }), [200, 403, 403, 404, 401]],
             ['POST share-link', (u, s) => u.post(`${s.base}/share-link`), [400, 403, 403, 404, 401]],
@@ -225,7 +225,7 @@ describe('public share links', () => {
         assert.equal(seen.role, 'link');
         assert.equal('shareToken' in seen, false);
         assert.equal(seen.items[0].done, true);
-        assert.equal((await c.guest.delete(`${base}/items/${item.id}`)).status, 204);
+        assert.equal((await c.guest.delete(`${base}/items/${item.id}`)).status, 200);
     });
 
     test('the link gives no access to administration or other lists', async () => {
