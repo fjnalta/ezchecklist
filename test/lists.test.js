@@ -1,0 +1,262 @@
+'use strict';
+
+const { test, before, after, beforeEach, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const { resetDatabase, startApp, randomUUID } = require('./helper');
+
+let app;
+const c = {};
+before(async () => {
+    await resetDatabase();
+    app = await startApp();
+    for (const name of ['owner', 'writer', 'reader', 'stranger']) {
+        c[name] = app.client();
+        assert.equal((await c[name].register(name)).status, 201);
+    }
+    c.guest = app.client();
+});
+after(() => app.stop());
+
+const idOf = async (listId, username) => (await c.owner.get(`/api/lists/${listId}/members`)).body.members.find((m) => m.username === username).id;
+
+/** List of "owner" with one member per role and one item */
+async function sharedList(name = 'Einkauf') {
+    const list = await c.owner.createList(name);
+    await c.owner.post(`/api/lists/${list.id}/members`, { username: 'writer', role: 'write' });
+    await c.owner.post(`/api/lists/${list.id}/members`, { username: 'reader', role: 'read' });
+    const item = await c.owner.addItem(`/api/lists/${list.id}`, 'Milch', '1 l');
+    return { list, item, base: `/api/lists/${list.id}` };
+}
+
+describe('lists', () => {
+    test('create, read, edit and delete', async () => {
+        const list = await c.owner.createList('  Wochen­einkauf  '.replace('­', ''), 'private', { description: 'Zeile 1\nZeile 2' });
+        assert.equal(list.name, 'Wocheneinkauf');
+        assert.equal(list.description, 'Zeile 1\nZeile 2');
+        assert.equal(list.owner, 'owner');
+        assert.equal(list.role, 'owner');
+        assert.equal(list.visibility, 'private');
+        assert.ok(Date.now() - new Date(list.createdAt) < 10000, 'creation date in UTC');
+
+        const edited = await c.owner.patch(`/api/lists/${list.id}`, { name: 'Neu', description: '' });
+        assert.equal(edited.body.list.name, 'Neu');
+        assert.equal(edited.body.list.description, null);
+        const overview = await c.owner.get('/api/lists');
+        assert.equal(overview.body.lists.find((l) => l.id === list.id).name, 'Neu');
+
+        assert.equal((await c.owner.delete(`/api/lists/${list.id}`)).status, 204);
+        assert.equal((await c.owner.get(`/api/lists/${list.id}`)).status, 404);
+    });
+
+    test('input is validated and limited', async () => {
+        for (const body of [{}, { name: '' }, { name: '   ' }, { name: 'x'.repeat(101) }, { name: 5 }, { name: 'a', description: 'x'.repeat(1001) },
+            { name: 'a', visibility: 'secret' }, { name: 'a', ownerId: randomUUID() }, { name: 'a\u202eb' }]) {
+            assert.equal((await c.owner.post('/api/lists', body)).status, 400, JSON.stringify(body).slice(0, 60));
+        }
+        assert.equal((await c.owner.post('/api/lists', { name: 'a', description: 'x'.repeat(40000) })).status, 413);
+    });
+
+    test('HTML and SQL in names are stored as plain text', async () => {
+        const nasty = `<img src=x onerror=alert(1)>'; DROP TABLE users; -- 🛒`;
+        const list = await c.owner.createList(nasty);
+        assert.equal((await c.owner.get(`/api/lists/${list.id}`)).body.list.name, nasty);
+        assert.ok((await c.owner.get('/api/session')).body.user);
+        for (const id of ["' OR 1=1 --", '../users', '%00', randomUUID()]) {
+            assert.equal((await c.owner.get(`/api/lists/${encodeURIComponent(id)}`)).status, 404);
+        }
+    });
+});
+
+describe('items', () => {
+    let list;
+    let base;
+    beforeEach(async () => {
+        list = await c.owner.createList('Items');
+        base = `/api/lists/${list.id}`;
+    });
+
+    test('create, edit, check off and delete', async () => {
+        const item = await c.owner.addItem(base, 'Mehl', '500 g');
+        assert.deepEqual([item.name, item.quantity, item.done], ['Mehl', '500 g', false]);
+        const { body } = await c.owner.patch(`${base}/items/${item.id}`, { done: true, quantity: null });
+        assert.deepEqual([body.item.name, body.item.quantity, body.item.done], ['Mehl', null, true]);
+        const overview = (await c.owner.get('/api/lists')).body.lists.find((l) => l.id === list.id);
+        assert.deepEqual([overview.total, overview.done], [1, 1]);
+        assert.equal((await c.owner.delete(`${base}/items/${item.id}`)).status, 204);
+        assert.equal((await c.owner.get(base)).body.list.items.length, 0);
+    });
+
+    test('keep their order', async () => {
+        for (const n of ['1', '2', '3', '4', '5']) await c.owner.addItem(base, n);
+        assert.deepEqual((await c.owner.get(base)).body.list.items.map((i) => i.name), ['1', '2', '3', '4', '5']);
+    });
+
+    test('repeating a request has no additional effect', async () => {
+        const body = { id: randomUUID(), name: 'Eier', quantity: '6' };
+        assert.equal((await c.owner.post(`${base}/items`, body)).status, 201);
+        assert.equal((await c.owner.post(`${base}/items`, body)).status, 200);
+        const before2 = (await c.owner.get(base)).body.list;
+        assert.equal(before2.items.length, 1);
+        await c.owner.patch(`${base}/items/${body.id}`, { done: false });
+        assert.equal((await c.owner.get(base)).body.list.version, before2.version, 'no change, no new version');
+        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 204);
+        assert.equal((await c.owner.delete(`${base}/items/${body.id}`)).status, 204);
+    });
+
+    test('invalid input is rejected', async () => {
+        const id = randomUUID();
+        for (const body of [{ id }, { id, name: '' }, { name: 'a' }, { id: 'x', name: 'a' }, { id, name: 'x'.repeat(201) },
+            { id, name: 'a', quantity: 'x'.repeat(51) }, { id, name: 'a', done: 'yes' }, { id, name: 'a', extra: 1 }]) {
+            assert.equal((await c.owner.post(`${base}/items`, body)).status, 400, JSON.stringify(body).slice(0, 60));
+        }
+    });
+
+    test('an item is only reachable through its own list', async () => {
+        const other = await c.owner.createList('Andere');
+        const item = await c.owner.addItem(base, 'Hier');
+        const wrong = `/api/lists/${other.id}/items/${item.id}`;
+        assert.equal((await c.owner.patch(wrong, { name: 'x' })).status, 404);
+        await c.owner.delete(wrong);
+        assert.equal((await c.owner.post(`/api/lists/${other.id}/items`, { id: item.id, name: 'x' })).status, 409);
+        assert.equal((await c.owner.get(base)).body.list.items[0].name, 'Hier');
+    });
+});
+
+describe('permissions', () => {
+    test('every operation is checked for every role', async () => {
+        const matrix = [
+            // [operation, owner, writer, reader, stranger, guest]
+            ['GET list', (u, s) => u.get(s.base), [200, 200, 200, 404, 401]],
+            ['POST item', (u, s) => u.post(`${s.base}/items`, { id: randomUUID(), name: 'x' }), [201, 201, 403, 404, 401]],
+            ['PATCH item', (u, s) => u.patch(`${s.base}/items/${s.item.id}`, { done: true }), [200, 200, 403, 404, 401]],
+            ['DELETE item', (u, s) => u.delete(`${s.base}/items/${s.item.id}`), [204, 204, 403, 404, 401]],
+            ['PATCH list', (u, s) => u.patch(s.base, { name: 'x' }), [200, 403, 403, 404, 401]],
+            ['PATCH visibility', (u, s) => u.patch(s.base, { visibility: 'public' }), [200, 403, 403, 404, 401]],
+            ['POST share-link', (u, s) => u.post(`${s.base}/share-link`), [400, 403, 403, 404, 401]],
+            ['GET members', (u, s) => u.get(`${s.base}/members`), [200, 403, 403, 404, 401]],
+            ['POST member', (u, s) => u.post(`${s.base}/members`, { username: 'stranger', role: 'read' }), [201, 403, 403, 404, 401]],
+            ['PATCH member', (u, s) => u.patch(`${s.base}/members/${s.readerId}`, { role: 'write' }), [200, 403, 403, 404, 401]],
+            ['DELETE other member', (u, s) => u.delete(`${s.base}/members/${s.readerId}`), [204, 403, null, 404, 401]],
+            ['DELETE list', (u, s) => u.delete(s.base), [204, 403, 403, 404, 401]],
+        ];
+        const s = await sharedList();
+        s.readerId = await idOf(s.list.id, 'reader');
+        const roles = ['owner', 'writer', 'reader', 'stranger', 'guest'];
+        for (const [name, run, expected] of matrix) {
+            // least privileged first, so that nothing has been changed when a denial is checked
+            for (let i = roles.length - 1; i > 0; i--) {
+                if (expected[i] === null || expected[i] < 400) continue;
+                assert.equal((await run(c[roles[i]], s)).status, expected[i], `${name} as ${roles[i]}`);
+            }
+        }
+        const after2 = (await c.owner.get(s.base)).body.list;
+        assert.deepEqual([after2.name, after2.visibility, after2.items.length, after2.items[0].done], ['Einkauf', 'shared', 1, false], 'denied operations changed nothing');
+
+        for (const [name, run, expected] of matrix) {
+            const fresh = await sharedList();
+            fresh.readerId = await idOf(fresh.list.id, 'reader');
+            for (let i = 0; i < 3; i++) {
+                if (expected[i] >= 400 || expected[i] === null || (i > 0 && name.startsWith('DELETE') && name !== 'DELETE item')) continue;
+                assert.equal((await run(c[roles[i]], fresh)).status, expected[i], `${name} as ${roles[i]}`);
+                if (name === 'DELETE list') break;
+            }
+            if (expected[0] === 400) assert.equal((await run(c.owner, fresh)).status, 400, name);
+        }
+    });
+
+    test('members see the list, but neither the share link nor other members', async () => {
+        const { base, list } = await sharedList();
+        await c.owner.patch(base, { visibility: 'public' });
+        assert.ok((await c.owner.get(base)).body.list.shareToken);
+        assert.equal('shareToken' in (await c.reader.get(base)).body.list, false);
+        const inOverview = (await c.reader.get('/api/lists')).body.lists.find((l) => l.id === list.id);
+        assert.equal(inOverview.role, 'read');
+        assert.equal('shareToken' in inOverview, false);
+        assert.equal((await c.stranger.get('/api/lists')).body.lists.some((l) => l.id === list.id), false);
+    });
+
+    test('the owner can change and revoke permissions at any time', async () => {
+        const { base, list } = await sharedList();
+        const readerId = await idOf(list.id, 'reader');
+        await c.owner.patch(`${base}/members/${readerId}`, { role: 'write' });
+        assert.equal((await c.reader.post(`${base}/items`, { id: randomUUID(), name: 'Brot' })).status, 201);
+        await c.owner.delete(`${base}/members/${readerId}`);
+        assert.equal((await c.reader.get(base)).status, 404);
+        assert.equal((await c.reader.post(`${base}/items`, { id: randomUUID(), name: 'Brot' })).status, 404);
+    });
+
+    test('members can leave a list themselves', async () => {
+        const { base, list } = await sharedList();
+        const readerId = await idOf(list.id, 'reader');
+        assert.equal((await c.reader.delete(`${base}/members/${readerId}`)).status, 204);
+        assert.equal((await c.reader.get(base)).status, 404);
+    });
+
+    test('inviting turns a private list into a shared one, "private" removes members only on confirmation', async () => {
+        const { base } = await sharedList();
+        assert.equal((await c.owner.get(base)).body.list.visibility, 'shared');
+        const refused = await c.owner.patch(base, { visibility: 'private' });
+        assert.equal(refused.body.error.code, 'HAS_MEMBERS');
+        assert.equal(refused.body.error.members, 2);
+        assert.equal((await c.writer.get(base)).status, 200);
+        assert.equal((await c.owner.patch(base, { visibility: 'private', removeMembers: true })).body.list.visibility, 'private');
+        assert.equal((await c.writer.get(base)).status, 404);
+    });
+
+    test('invalid invitations', async () => {
+        const { base } = await sharedList();
+        const invite = (username, role = 'read') => c.owner.post(`${base}/members`, { username, role });
+        assert.equal((await invite('nobody-here')).body.error.code, 'USER_NOT_FOUND');
+        assert.equal((await invite('owner')).body.error.code, 'IS_OWNER');
+        assert.equal((await invite('stranger', 'owner')).status, 400);
+        const again = await invite('reader', 'write');
+        assert.equal(again.body.members.filter((m) => m.username === 'reader').length, 1, 'inviting twice updates the role');
+    });
+});
+
+describe('public share links', () => {
+    test('guests can read and edit without an account', async () => {
+        const list = await c.owner.createList('Party', 'public');
+        assert.match(list.shareToken, /^[A-Za-z0-9_-]{43}$/);
+        const base = `/api/shared/${list.shareToken}`;
+        const item = await c.guest.addItem(base, 'Chips', '3');
+        assert.equal((await c.guest.patch(`${base}/items/${item.id}`, { done: true })).status, 200);
+        const seen = (await c.guest.get(base)).body.list;
+        assert.equal(seen.role, 'link');
+        assert.equal('shareToken' in seen, false);
+        assert.equal(seen.items[0].done, true);
+        assert.equal((await c.guest.delete(`${base}/items/${item.id}`)).status, 204);
+    });
+
+    test('the link gives no access to administration or other lists', async () => {
+        const list = await c.owner.createList('Öffentlich', 'public');
+        const secret = await c.owner.createList('Privat');
+        const secretItem = await c.owner.addItem(`/api/lists/${secret.id}`, 'Geheim');
+        const base = `/api/shared/${list.shareToken}`;
+        for (const res of [
+            await c.guest.patch(base, { name: 'x' }), await c.guest.delete(base), await c.guest.get(`${base}/members`),
+            await c.guest.patch(`${base}/items/${secretItem.id}`, { name: 'x' }), await c.guest.get(`/api/shared/${secret.id}`),
+        ]) assert.equal(res.status, 404);
+        await c.guest.delete(`${base}/items/${secretItem.id}`);
+        assert.equal((await c.owner.get(`/api/lists/${secret.id}`)).body.list.items[0].name, 'Geheim');
+        assert.equal((await c.stranger.get(`/api/lists/${list.id}`)).status, 404, 'knowing the id is not enough');
+        assert.equal(secret.shareToken, null);
+    });
+
+    test('tokens are unique, case-sensitive and invalid once revoked', async () => {
+        const lists = await Promise.all(Array.from({ length: 10 }, (_, i) => c.owner.createList(`P${i}`, 'public')));
+        assert.equal(new Set(lists.map((l) => l.shareToken)).size, 10);
+        const [list] = lists;
+        const swapped = list.shareToken.replace(/[a-zA-Z]/, (ch) => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()));
+        assert.equal((await c.guest.get(`/api/shared/${swapped}`)).status, 404);
+
+        const rotated = (await c.owner.post(`/api/lists/${list.id}/share-link`)).body.list;
+        assert.equal((await c.guest.get(`/api/shared/${list.shareToken}`)).status, 404);
+        assert.equal((await c.guest.get(`/api/shared/${rotated.shareToken}`)).status, 200);
+
+        await c.owner.patch(`/api/lists/${list.id}`, { visibility: 'private' });
+        assert.equal((await c.guest.get(`/api/shared/${rotated.shareToken}`)).status, 404);
+        const again = (await c.owner.patch(`/api/lists/${list.id}`, { visibility: 'public' })).body.list;
+        assert.notEqual(again.shareToken, rotated.shareToken, 'old links never come back to life');
+    });
+});
