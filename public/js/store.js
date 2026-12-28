@@ -51,6 +51,7 @@ export async function init() {
     if (cached) {
         // Show the last known state right away, the server confirms it in the background.
         Object.assign(state, cached);
+        connectEvents();
         loadSession();
     } else {
         await loadSession();
@@ -115,7 +116,7 @@ const isMine = (op) => op.owner === GUEST || op.owner === ownerId();
 export const ownOps = () => state.ops.filter((op) => op.owner === ownerId());
 export const pendingCount = () => state.ops.filter((op) => isMine(op) && isPending(op)).length;
 export const failedOps = () => state.ops.filter((op) => isMine(op) && !isPending(op));
-export const storageIsPersistent = () => storage.persistent;
+export const storageIsPersistent = () => storage?.persistent ?? true;
 
 /** Records a change, shows it immediately and sends it as soon as possible. */
 export async function enqueue(op) {

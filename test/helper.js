@@ -35,14 +35,14 @@ async function resetDatabase() {
 }
 
 /** Starts the real app on a random port. */
-async function startApp({ env: extraEnv = {}, limits = {}, captchaTtlMs, log = silent } = {}) {
+async function startApp({ env: extraEnv = {}, limits = {}, captchaTtlMs, log = silent, port = 0 } = {}) {
     const config = loadConfig({ ...env, ...extraEnv });
     Object.assign(config.limits, { api: 1e6, captcha: 1e6, register: 1e6, loginPerIp: 1e6, loginPerIpAndUser: 1e6, loginPerUser: 1e6, invite: 1e6 }, limits);
     if (captchaTtlMs) config.captchaTtlMs = captchaTtlMs;
     const pool = createPool(config.db);
     const { app, hub, cleanup } = createApp({ config, pool, log, captchaText: () => CAPTCHA });
     const server = await new Promise((resolve) => {
-        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
     return {
         config, pool, hub, cleanup,

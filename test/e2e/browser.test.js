@@ -1,0 +1,349 @@
+'use strict';
+
+/** Tests in a real browser. CHROMIUM_PATH selects the browser (default: /usr/bin/chromium). */
+const { test, before, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const puppeteer = require('puppeteer-core');
+const { resetDatabase, startApp, CAPTCHA, PASSWORD } = require('../helper');
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ezc-chromium-'));
+const launch = (options = {}) => puppeteer.launch({
+    executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+    args: ['--no-sandbox'],
+    ...options,
+});
+
+let app;
+let base;
+let browser;
+let problems = [];
+before(async () => {
+    await resetDatabase();
+    app = await startApp();
+    base = `http://localhost:${app.port}`;
+    browser = await launch();
+});
+after(async () => {
+    await browser.close();
+    await app.stop();
+    fs.rmSync(profile, { recursive: true, force: true });
+});
+afterEach(() => {
+    const seen = problems;
+    problems = [];
+    assert.deepEqual(seen, [], 'no script errors or CSP violations');
+});
+
+async function restartServer() {
+    app = await startApp({ port: app.port });
+}
+
+function watch(page) {
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', (e) => problems.push(e.message));
+    page.on('console', (m) => { if (/Content Security Policy|Uncaught/.test(m.text())) problems.push(m.text()); });
+    return page;
+}
+
+/** New, isolated browser window. With a user name it is signed in already. */
+async function open(url = '/', { user, phone = false } = {}) {
+    const context = await browser.createBrowserContext();
+    const page = watch(await context.newPage());
+    if (phone) await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    if (user) {
+        const client = app.client();
+        const login = await client.post('/api/auth/login', { username: user, password: PASSWORD });
+        if (login.status === 401) await client.register(user);
+        const [[name, { value }]] = client.jar;
+        await context.setCookie({ name, value, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax', expires: Date.now() / 1000 + 86400 });
+        page.api = client;
+    }
+    await page.goto(base + url);
+    return page;
+}
+
+const names = (page, state = 'Offene') => page.$$eval(`ul[aria-label="${state} Einträge"] .name`, (els) => els.map((e) => e.textContent));
+const waitForItem = (page, name, state = 'Offene') => page.waitForFunction(
+    (n, s) => [...document.querySelectorAll(`ul[aria-label="${s} Einträge"] .name`)].some((e) => e.textContent === n), {}, name, state,
+);
+const waitForText = (page, text) => page.waitForFunction((t) => document.body.innerText.includes(t), {}, text);
+const button = (page, text, scope = '') => page.waitForSelector(`${scope} ::-p-xpath(.//button[normalize-space(.)="${text}"])`);
+const clickButton = async (page, text) => (await button(page, text)).evaluate((b) => b.click());
+const settled = (page) => page.waitForFunction(() => !document.querySelector('.item.pending'));
+
+async function add(page, name, quantity = '') {
+    await page.type('.add-form input:nth-of-type(1)', name);
+    if (quantity) await page.type('.add-form input:nth-of-type(2)', quantity);
+    await page.keyboard.press('Enter');
+    await waitForItem(page, name);
+}
+const toggle = (page, name) => page.evaluate((n) => [...document.querySelectorAll('.item')].find((i) => i.querySelector('.name').textContent === n).querySelector('input').click(), name);
+async function edit(page, name, field, value) {
+    await page.click(`button[aria-label="${name} bearbeiten"]`);
+    await page.$eval(`dialog input[name=${field}]`, (el, v) => { el.value = v; }, value);
+    await clickButton(page, 'Speichern');
+    await page.waitForFunction(() => !document.querySelector('dialog'));
+}
+
+test('register, create a list, restart the browser: still signed in', async () => {
+    let own = await launch({ userDataDir: profile });
+    let page = watch(await own.newPage());
+    await page.goto(`${base}/register`);
+    await page.waitForSelector('.captcha img');
+    await page.type('input[name=username]', 'anna');
+    await page.type('input[name=password]', PASSWORD);
+    await page.type('input[name=captchaAnswer]', 'XXXXX');
+    await clickButton(page, 'Konto anlegen');
+    await waitForText(page, 'Die Zeichen stimmen nicht mit dem Bild überein.');
+    await page.$eval('input[name=captchaAnswer]', (el) => { el.value = ''; });
+    await page.type('input[name=captchaAnswer]', CAPTCHA.toLowerCase());
+    await clickButton(page, 'Konto anlegen');
+    await waitForText(page, 'Noch keine eigene Liste');
+
+    await clickButton(page, 'Neue Liste');
+    await page.type('dialog input[name=name]', 'Wocheneinkauf');
+    await clickButton(page, 'Liste anlegen');
+    await page.waitForSelector('.add-form');
+    await add(page, 'Milch', '2 l');
+    await settled(page);
+    await own.close();
+
+    own = await launch({ userDataDir: profile });
+    page = watch(await own.newPage());
+    await page.goto(base);
+    await waitForText(page, 'Wocheneinkauf');
+    await waitForText(page, '1 von 1 offen');
+
+    await page.goto(`${base}/settings`);
+    await clickButton(page, 'Abmelden');
+    await waitForText(page, 'Einkaufen und abhaken');
+    await page.goto(`${base}/settings`);
+    await page.waitForFunction(() => location.pathname === '/login');
+    assert.equal(await page.evaluate(() => new Promise((resolve) => {
+        const req = indexedDB.open('ezchecklist');
+        req.onsuccess = () => { const all = req.result.transaction('cache').objectStore('cache').getAllKeys(); all.onsuccess = () => resolve(all.result.filter((k) => k.startsWith('list')).length); };
+    })), 0, 'no list data is left on the device after signing out');
+    await own.close();
+});
+
+test('two people see each other\'s changes without reloading', async () => {
+    const anna = await open('/', { user: 'anna' });
+    await app.client().register('ben');
+    const list = await anna.api.createList('Gemeinsam');
+    const ben = await open('/', { user: 'ben' });
+    await waitForText(ben, 'Noch keine eigene Liste');
+
+    await anna.goto(`${base}/lists/${list.id}`);
+    await (await anna.waitForSelector('button[aria-label="Liste teilen"]')).click();
+    await anna.type('dialog input[name=username]', 'ben');
+    await clickButton(anna, 'Einladen');
+    await waitForText(ben, 'Gemeinsam');
+    await clickButton(ben, 'Neue Liste');
+    await ben.keyboard.press('Escape');
+    await ben.click('.list-card');
+    await ben.waitForSelector('.add-form');
+    await anna.keyboard.press('Escape');
+
+    await add(anna, 'Brot');
+    await waitForItem(ben, 'Brot');
+    await toggle(ben, 'Brot');
+    await waitForItem(anna, 'Brot', 'Erledigte');
+    await edit(ben, 'Brot', 'quantity', '2');
+    await waitForText(anna, '2');
+
+    // Typing must not be interrupted by updates of others.
+    await anna.focus('.add-form input');
+    await anna.keyboard.type('Kä');
+    await add(ben, 'Butter');
+    await waitForItem(anna, 'Butter');
+    await anna.keyboard.type('se');
+    await anna.keyboard.press('Enter');
+    await waitForItem(ben, 'Käse');
+
+    // Read-only, then removed
+    const [member] = (await anna.api.get(`/api/lists/${list.id}/members`)).body.members;
+    await anna.api.patch(`/api/lists/${list.id}/members/${member.id}`, { role: 'read' });
+    await ben.waitForFunction(() => !document.querySelector('.add-form') && document.querySelector('.item input').disabled);
+    await anna.api.delete(`/api/lists/${list.id}/members/${member.id}`);
+    await waitForText(ben, 'Liste nicht verfügbar');
+});
+
+test('offline: the app starts, changes are kept and sent later', async () => {
+    const page = await open('/', { user: 'anna' });
+    const list = await page.api.createList('Offline');
+    await page.api.addItem(`/api/lists/${list.id}`, 'Äpfel');
+    await page.goto(`${base}/lists/${list.id}`);
+    await waitForItem(page, 'Äpfel');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+
+    await app.stop();
+    try {
+        await toggle(page, 'Äpfel');
+        await add(page, 'Birnen', '3');
+        await waitForText(page, 'Keine Verbindung. 2 Änderungen werden hier gespeichert');
+
+        await page.reload();
+        await waitForItem(page, 'Birnen');
+        await waitForItem(page, 'Äpfel', 'Erledigte');
+        await waitForText(page, 'Keine Verbindung');
+        await page.click('a.brand');
+        await waitForText(page, 'Offline');
+        await page.goto(`${base}/lists/${list.id}`);
+        await waitForItem(page, 'Birnen');
+    } finally {
+        await restartServer();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await settled(page);
+    await page.waitForFunction(() => !document.querySelector('.banner'));
+    const { items } = (await page.api.get(`/api/lists/${list.id}`)).body.list;
+    assert.deepEqual(items.map((i) => [i.name, i.quantity, i.done]), [['Äpfel', null, true], ['Birnen', '3', false]]);
+});
+
+test('conflicting offline edits are shown and can be resolved', async () => {
+    const page = await open('/', { user: 'anna' });
+    const other = page.api;
+    const list = await other.createList('Konflikt');
+    const url = `/api/lists/${list.id}`;
+    const cheese = await other.addItem(url, 'Käse');
+    const wine = await other.addItem(url, 'Wein');
+    await page.goto(`${base}/lists/${list.id}`);
+    await waitForItem(page, 'Käse');
+
+    // The browser is cut off while someone else continues to work.
+    await page.setOfflineMode(true);
+    await edit(page, 'Käse', 'name', 'Gouda');
+    await edit(page, 'Wein', 'name', 'Rotwein');
+    await waitForItem(page, 'Rotwein');
+    await other.patch(`${url}/items/${cheese.id}`, { name: 'Feta' });
+    await other.delete(`${url}/items/${wine.id}`);
+    await page.setOfflineMode(false);
+
+    await waitForText(page, '2 Änderungen konnten nicht gespeichert werden.');
+    await waitForItem(page, 'Feta');
+    await page.reload();
+    await waitForText(page, '2 Änderungen konnten nicht gespeichert werden.');
+    await clickButton(page, 'Ansehen');
+    await waitForText(page, 'Aktuell auf der Liste: Feta');
+    await clickButton(page, 'Meine Fassung übernehmen');
+    await clickButton(page, 'Neu anlegen');
+    await page.waitForFunction(() => !document.querySelector('dialog') && !document.querySelector('.banner'));
+    await settled(page);
+    assert.deepEqual((await other.get(url)).body.list.items.map((i) => i.name), ['Gouda', 'Rotwein']);
+});
+
+test('expired session: changes wait until the same user signs in again', async () => {
+    const page = await open('/', { user: 'anna' });
+    const list = await page.api.createList('Sitzung');
+    await page.goto(`${base}/lists/${list.id}`);
+    await page.waitForSelector('.add-form');
+    await app.pool.query('DELETE FROM sessions');
+    await page.type('.add-form input', 'Nicht verlieren');
+    await page.keyboard.press('Enter');
+    await waitForText(page, 'Du bist nicht mehr angemeldet');
+    await page.waitForSelector('input[name=password]');
+
+    // Another user of the same device must not send the change.
+    const login = async (user) => {
+        await page.type('input[name=username]', user);
+        await page.type('input[name=password]', PASSWORD);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => location.pathname !== '/login');
+    };
+    await login('ben');
+    await page.goto(`${base}/settings`);
+    await clickButton(page, 'Abmelden');
+    await waitForText(page, 'Einkaufen und abhaken');
+    await page.goto(`${base}/login?next=/lists/${list.id}`);
+    await page.waitForSelector('input[name=password]');
+    await login('anna');
+    await waitForItem(page, 'Nicht verlieren');
+    await settled(page);
+    await page.api.post('/api/auth/login', { username: 'anna', password: PASSWORD });
+    assert.equal((await page.api.get(`/api/lists/${list.id}`)).body.list.items[0].name, 'Nicht verlieren');
+});
+
+test('share link: guests can edit without an account', async () => {
+    const owner = await open('/', { user: 'anna' });
+    const list = await owner.api.createList('Party');
+    await owner.goto(`${base}/lists/${list.id}?share`);
+    await owner.waitForSelector('dialog input[value=public]');
+    await owner.click('dialog input[value=public]');
+    const link = await (await owner.waitForSelector('input[aria-label=Freigabelink]')).evaluate((i) => new Promise((resolve) => {
+        const check = () => (/\/s\/.{43}$/.test(document.querySelector('input[aria-label=Freigabelink]').value) ? resolve(document.querySelector('input[aria-label=Freigabelink]').value) : setTimeout(check, 30));
+        check(i);
+    }));
+    await owner.keyboard.press('Escape');
+
+    const guest = await open(new URL(link).pathname, { phone: true });
+    await guest.waitForSelector('.add-form');
+    await add(guest, 'Luftballons');
+    await waitForItem(owner, 'Luftballons');
+    await add(owner, 'Kuchen');
+    await waitForItem(guest, 'Kuchen');
+    assert.equal(await guest.$('button[aria-label="Liste teilen"]'), null);
+
+    await owner.api.patch(`/api/lists/${list.id}`, { visibility: 'private' });
+    await waitForText(guest, 'Dieser Freigabelink ist ungültig');
+});
+
+test('list contents are never interpreted as HTML', async () => {
+    const page = await open('/', { user: 'anna' });
+    const nasty = '<img src=x onerror="document.title=\'pwned\'"><b>fett</b>';
+    const list = await page.api.createList(nasty, 'private', { description: nasty });
+    await page.api.addItem(`/api/lists/${list.id}`, nasty, '<i>1</i>');
+    await page.reload();
+    await waitForText(page, nasty);
+    await page.goto(`${base}/lists/${list.id}`);
+    await waitForItem(page, nasty);
+    assert.equal(await page.$('main b, main i:not(.progress i), main img'), null);
+    assert.ok(!(await page.title()).startsWith('pwned'));
+});
+
+test('delete can be undone, done items can be cleared', async () => {
+    const page = await open('/', { user: 'anna' });
+    const list = await page.api.createList('Löschen');
+    await page.goto(`${base}/lists/${list.id}`);
+    await page.waitForSelector('.add-form');
+    for (const n of ['A1', 'B2', 'C3']) await add(page, n);
+    await page.click('button[aria-label="B2 bearbeiten"]');
+    await clickButton(page, 'Löschen');
+    await waitForText(page, '„B2“ gelöscht');
+    assert.deepEqual(await names(page), ['A1', 'C3']);
+    await clickButton(page, 'Rückgängig');
+    await waitForItem(page, 'B2');
+    await toggle(page, 'A1');
+    await toggle(page, 'C3');
+    await waitForText(page, 'Erledigt (2)');
+    await clickButton(page, 'Alle löschen');
+    await waitForText(page, '2 Einträge gelöscht');
+    assert.deepEqual([await names(page), await names(page, 'Erledigte')], [['B2'], []]);
+    const onServer = async () => (await page.api.get(`/api/lists/${list.id}`)).body.list.items.map((i) => i.name).join();
+    for (let i = 0; i < 50 && (await onServer()) !== 'B2'; i++) await new Promise((r) => { setTimeout(r, 50); });
+    assert.equal(await onServer(), 'B2');
+});
+
+test('installable as an app, no horizontal scrolling on small phones', async () => {
+    const page = await open('/', { user: 'anna' });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const cdp = await page.createCDPSession();
+    const manifest = await cdp.send('Page.getAppManifest');
+    assert.deepEqual(manifest.errors, []);
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+    assert.deepEqual(installabilityErrors.filter((e) => e.errorId !== 'in-incognito'), []);
+
+    const list = await page.api.createList('Donaudampfschifffahrtsgesellschaftskapitänsmütze', 'public');
+    await page.api.addItem(`/api/lists/${list.id}`, 'x'.repeat(120), 'y'.repeat(50));
+    await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
+    for (const url of ['/', `/lists/${list.id}`, `/lists/${list.id}?share`, '/settings', '/nope']) {
+        await page.goto(base + url);
+        await new Promise((r) => { setTimeout(r, 300); });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), url);
+        const small = await page.$$eval('button, main a.button, nav a, select, .item label', (els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)));
+        assert.deepEqual(small, [], `touch targets on ${url}`);
+    }
+});
