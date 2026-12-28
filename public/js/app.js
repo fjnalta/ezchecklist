@@ -1,6 +1,7 @@
 import { h, icon, replace } from './dom.js';
 import { init, onNotice, pendingCount, state, storageIsPersistent, subscribe } from './store.js';
 import { toast } from './ui.js';
+import { adminView } from './views/admin.js';
 import { loginView, registerView } from './views/auth.js';
 import { homeView } from './views/home.js';
 import { listView } from './views/list.js';
@@ -45,6 +46,10 @@ function route() {
         if (!state.user) return ['redirect', () => redirect('/login?next=/settings')];
         return [`settings:${user}`, () => settingsView(context)];
     }
+    // Everybody else sees the regular "not found" page.
+    if ((pathname === '/admin' || pathname === '/admin/lists') && state.user?.isAdmin) {
+        return [`${pathname}:${user}`, () => adminView({ ...context, tab: pathname === '/admin' ? 'users' : 'lists' })];
+    }
     return ['not-found', () => ({
         title: 'Nicht gefunden',
         el: h('div', { class: 'empty' }, h('h2', {}, 'Diese Seite gibt es nicht'), h('a', { class: 'button', href: '/' }, 'Zur Startseite')),
@@ -77,11 +82,12 @@ function render() {
 
 let navFor;
 function renderNav() {
-    const signature = `${state.user?.username}|${location.pathname}`;
+    const signature = `${state.user?.username}|${state.user?.isAdmin}|${location.pathname}`;
     if (signature === navFor) return;
     navFor = signature;
-    replace(nav, state.user
-        ? h('a', { href: '/settings', 'aria-current': location.pathname === '/settings' ? 'page' : null, title: 'Einstellungen' }, icon('user'), h('span', {}, state.user.username))
+    replace(nav,
+        state.user?.isAdmin && h('a', { href: '/admin', 'aria-current': location.pathname.startsWith('/admin') ? 'page' : null, 'aria-label': 'Verwaltung' }, icon('shield'), h('span', { class: 'wide-only' }, 'Verwaltung')),
+        state.user ? h('a', { href: '/settings', 'aria-current': location.pathname === '/settings' ? 'page' : null, title: 'Einstellungen' }, icon('user'), h('span', {}, state.user.username))
         : location.pathname !== '/login' && h('a', { href: '/login' }, 'Anmelden'));
 }
 

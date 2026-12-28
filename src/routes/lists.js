@@ -55,7 +55,7 @@ function listRoutes({ lists, items, limit }) {
 
     router.param('listId', (req, res, next, id) => {
         if (!v.isUuid(id)) return next(unknownList());
-        req.listRef = { listId: id, userId: req.user.id };
+        req.listRef = { listId: id, userId: req.user.id, isAdmin: req.user.isAdmin };
         next();
     });
 
@@ -84,37 +84,37 @@ function listRoutes({ lists, items, limit }) {
         if (b.description !== undefined) changes.description = v.listDescription(b.description);
         if (b.visibility !== undefined) changes.visibility = v.oneOf(b.visibility, VISIBILITIES, 'visibility');
         if (b.removeMembers !== undefined) changes.removeMembers = v.boolean(b.removeMembers, 'removeMembers');
-        res.json({ list: await lists.update(req.user.id, req.params.listId, changes) });
+        res.json({ list: await lists.update(req.listRef, changes) });
     });
 
     router.delete('/:listId', async (req, res) => {
-        await lists.remove(req.user.id, req.params.listId);
+        await lists.remove(req.listRef);
         res.status(204).end();
     });
 
     router.post('/:listId/share-link', async (req, res) => {
-        res.json({ list: await lists.rotateLink(req.user.id, req.params.listId) });
+        res.json({ list: await lists.rotateLink(req.listRef) });
     });
 
     router.get('/:listId/members', async (req, res) => {
-        res.json({ members: await lists.members(req.user.id, req.params.listId) });
+        res.json({ members: await lists.members(req.listRef) });
     });
 
     router.post('/:listId/members', limit.invite, async (req, res) => {
         const b = v.body(req, ['username', 'role']);
         const username = v.username(b.username);
         const role = v.oneOf(b.role, ROLES, 'role');
-        res.status(201).json({ members: await lists.addMember(req.user.id, req.params.listId, username, role) });
+        res.status(201).json({ members: await lists.addMember(req.listRef, username, role) });
     });
 
     router.patch('/:listId/members/:memberId', async (req, res) => {
         const b = v.body(req, ['role']);
         const memberId = v.uuid(req.params.memberId, 'memberId');
-        res.json({ members: await lists.changeMember(req.user.id, req.params.listId, memberId, v.oneOf(b.role, ROLES, 'role')) });
+        res.json({ members: await lists.changeMember(req.listRef, memberId, v.oneOf(b.role, ROLES, 'role')) });
     });
 
     router.delete('/:listId/members/:memberId', async (req, res) => {
-        await lists.removeMember(req.user.id, req.params.listId, v.uuid(req.params.memberId, 'memberId'));
+        await lists.removeMember(req.listRef, v.uuid(req.params.memberId, 'memberId'));
         res.status(204).end();
     });
 

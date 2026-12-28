@@ -45,7 +45,8 @@ class MySqlSessionStore extends session.Store {
         this.pool.execute('DELETE FROM sessions WHERE id_hash = ?', [hash(sid)]).then(() => cb(null), cb);
     }
 
-    async destroyOthers(userId, keepSid) {
+    /** Signs a user out everywhere, except in the session keepSid */
+    async destroyUser(userId, keepSid = '') {
         await this.pool.execute('DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?', [userId, hash(keepSid)]);
     }
 }

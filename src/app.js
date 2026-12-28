@@ -13,13 +13,15 @@ const { CaptchaService } = require('./services/captcha');
 const { UserService } = require('./services/users');
 const { ListService } = require('./services/lists');
 const { ItemService } = require('./services/items');
+const { AdminService } = require('./services/admin');
 const { authRoutes, loadUser } = require('./routes/auth');
 const { listRoutes, sharedRoutes } = require('./routes/lists');
+const { adminRoutes } = require('./routes/admin');
 const { eventRoutes } = require('./routes/events');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 // Addresses used by the UI (see public/js/app.js)
-const PAGES = [/^\/$/, /^\/(login|register|settings)$/, /^\/lists\/[^/]+$/, /^\/s\/[^/]+$/];
+const PAGES = [/^\/$/, /^\/(login|register|settings)$/, /^\/admin(\/lists)?$/, /^\/lists\/[^/]+$/, /^\/s\/[^/]+$/];
 
 /** All UI files; their combined hash is the version of the service worker. */
 function collectAssets(dir = PUBLIC_DIR) {
@@ -45,6 +47,7 @@ function createApp({ config, pool, log = console, captchaText }) {
     const users = new UserService(pool, captcha);
     const lists = new ListService(pool, hub);
     const items = new ItemService(pool, hub);
+    const admin = new AdminService(pool, { users, store, hub, log });
     const limit = limiters(config.limits);
 
     if (!config.trustProxy) {
@@ -84,6 +87,7 @@ function createApp({ config, pool, log = console, captchaText }) {
     api.use(authRoutes({ users, captcha, store, hub, limit, config }));
     api.use('/lists', listRoutes({ lists, items, limit }));
     api.use('/shared', sharedRoutes({ lists, items }));
+    api.use('/admin', adminRoutes({ admin }));
     api.use('/events', eventRoutes({ pool, hub, config }));
     api.use((req, res, next) => next(new HttpError(404, 'NOT_FOUND', 'Diese Adresse gibt es nicht.')));
     app.use('/api', api);

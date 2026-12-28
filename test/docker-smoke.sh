@@ -50,6 +50,11 @@ request -X POST "$base/api/lists" -d '{"name":"Bleibt erhalten"}' >/dev/null
 check() { request "$base/api/lists" | grep -q 'Bleibt erhalten' || fail "$1"; }
 check "list missing"
 
+step "Grant administrator rights"
+request "$base/api/admin/users" >/dev/null 2>&1 && fail "administration is open to everybody"
+docker compose exec -T app node src/cli/set-admin.js smoke
+request "$base/api/admin/users" | grep -q '"username":"smoke"' || fail "administration not accessible"
+
 step "Session and data survive restarts"
 docker compose restart >/dev/null 2>&1
 docker compose up -d --wait

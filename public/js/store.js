@@ -361,6 +361,10 @@ function connectEvents() {
         const open = state.open;
         if (open?.id === id && (version === null || version > (open.server?.version ?? 0))) refreshOpenList();
     });
+    // Only administrators get this: a list changed that they are not a part of.
+    source.addEventListener('foreign-list', ({ data }) => {
+        if (state.open?.id === JSON.parse(data).id) refreshOpenList();
+    });
     source.addEventListener('error', () => {
         // After network errors the browser reconnects by itself, after HTTP errors it gives up.
         if (source.readyState !== EventSource.CLOSED || events !== source) return;

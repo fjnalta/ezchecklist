@@ -7,6 +7,7 @@ Checklisten und Einkaufslisten gemeinsam führen, live auf allen Geräten. Selbs
 - **Listen** privat führen, mit einzelnen Personen teilen (lesen oder bearbeiten) oder per Link für alle öffnen
 - **Live**: Änderungen erscheinen sofort bei allen anderen
 - **Offline**: Die App startet ohne Netz; Änderungen werden gespeichert und später übertragen. Konflikte werden angezeigt statt überschrieben
+- **Verwaltung** für Admins: Konten anlegen, sperren und löschen, Passwörter zurücksetzen, alle Listen bearbeiten
 - **Angemeldet bleiben**, auch nach einem Neustart von Browser oder Server
 - Heller und dunkler Modus im Design der ezlife-Familie
 
@@ -23,7 +24,11 @@ cd ezchecklist
 docker compose up -d --build
 ```
 
-Danach läuft ezChecklist auf `http://<server>:3000`.
+Danach läuft ezChecklist auf `http://<server>:3000`. Registriere dein Konto und mache es zum Admin:
+
+```sh
+docker compose exec app node src/cli/set-admin.js <benutzername>
+```
 
 > Installation auf dem Home-Bildschirm und Offline-Betrieb erlauben Browser nur über **HTTPS**. Die Einrichtung mit Reverse Proxy steht in der [Installationsanleitung](docs/INSTALLATION.md#4-https-einrichten).
 

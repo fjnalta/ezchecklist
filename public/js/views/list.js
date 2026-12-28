@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { h, icon, replace, uuid } from '../dom.js';
 import { diffItem, progress } from '../ops.js';
 import { closeList, enqueue, openList, refreshOpenList, setOpenList, state, visibleItems } from '../store.js';
-import { confirmDialog, countText, field, form, kind, loading, openDialog, progressBar, reconcile, toast } from '../ui.js';
+import { canManage, confirmDialog, countText, field, form, kind, loading, openDialog, progressBar, reconcile, toast } from '../ui.js';
 import { itemRow } from './item-row.js';
 import { shareDialog } from './share.js';
 
@@ -12,6 +12,8 @@ export function listView({ navigate, ref, openShare }) {
     let ui = null;
     let showShare = openShare;
 
+    // Administrators come from the administration, everybody else from their own lists.
+    const home = () => (state.open?.server?.role === 'admin' ? '/admin/lists' : '/');
     const target = () => (ref.token ? { token: ref.token, listId: null } : { listId: ref.id });
     const writable = () => state.open?.server && state.open.server.role !== 'read';
     const change = (item, op) => enqueue({ ...target(), itemId: item.id, label: item.name, ...op });
@@ -49,8 +51,9 @@ export function listView({ navigate, ref, openShare }) {
         replace(el,
             h('div', { class: 'list-head' },
                 h('div', { class: 'list-title' },
-                    state.user && h('a', { class: 'icon-button', href: '/', 'aria-label': 'Zurück zur Übersicht' }, icon('back')),
+                    state.user && h('a', { class: 'icon-button', href: home(), 'aria-label': 'Zurück zur Übersicht' }, icon('back')),
                     title, actions),
+                state.open.server.role === 'admin' && h('p', { class: 'admin-note' }, icon('shield'), `Du bearbeitest als Admin die Liste von ${state.open.server.owner}.`),
                 description, bar,
                 h('div', { class: 'list-meta' }, count, kindSlot)),
             !readonly && addForm(),
@@ -90,7 +93,7 @@ export function listView({ navigate, ref, openShare }) {
         if (actionsFor === list.role) return actionNodes;
         actionsFor = list.role;
         actionNodes = [];
-        if (list.role === 'owner') {
+        if (canManage(list)) {
             actionNodes = [
                 h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Liste teilen', onclick: () => shareDialog() }, icon('share')),
                 h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Liste bearbeiten', onclick: editList }, icon('edit')),
@@ -180,9 +183,10 @@ export function listView({ navigate, ref, openShare }) {
     }
 
     async function leaveAfter(action, message) {
+        const back = home();
         try {
             await action();
-            navigate('/', { replace: true });
+            navigate(back, { replace: true });
             toast(message);
         } catch (err) {
             toast(err.message);
@@ -204,7 +208,7 @@ export function listView({ navigate, ref, openShare }) {
         if (!open.server) return;
         if (!ui || ui.role !== open.server.role) build();
         ui.update();
-        if (showShare && open.server.role === 'owner') { showShare = false; shareDialog(); }
+        if (showShare && canManage(open.server)) { showShare = false; shareDialog(); }
     }
 
     openList(ref);

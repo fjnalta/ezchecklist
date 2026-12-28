@@ -24,14 +24,14 @@ const PASSWORD = 'correct horse 42';
 const silent = { info() {}, warn() {}, error() {} };
 
 /** Drops every table so that each test file starts with a fresh installation. */
-async function resetDatabase() {
+async function resetDatabase(options = {}) {
     const { db } = loadConfig(env);
     const conn = await mysql.createConnection({ ...connectionOptions(db), multipleStatements: true });
     await conn.query(`SET FOREIGN_KEY_CHECKS = 0;
         DROP TABLE IF EXISTS list_permissions, list_items, lists, sessions, captchas, users, schema_migrations;
         SET FOREIGN_KEY_CHECKS = 1;`);
     await conn.end();
-    await migrate(db, { log: silent });
+    await migrate(db, { log: silent, ...options });
 }
 
 /** Starts the real app on a random port. */

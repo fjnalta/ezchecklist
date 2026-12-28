@@ -327,8 +327,60 @@ test('delete can be undone, done items can be cleared', async () => {
     assert.equal(await onServer(), 'B2');
 });
 
+test('administration: create, lock and delete an account, edit a foreign list', async () => {
+    const anna = await open('/', { user: 'anna' });
+    await anna.goto(`${base}/admin`);
+    await waitForText(anna, 'Diese Seite gibt es nicht');
+    assert.equal(await anna.$('a[href="/admin"]'), null);
+
+    const page = await open('/', { user: 'chef', phone: true });
+    await app.pool.query("UPDATE users SET is_admin = 1 WHERE username = 'chef'");
+    await page.reload();
+    await (await page.waitForSelector('a[href="/admin"]')).click();
+    await clickButton(page, 'Neues Konto');
+    await page.type('dialog input[name=username]', 'clara');
+    await clickButton(page, 'Konto anlegen');
+    const password = await (await page.waitForSelector('dialog input[aria-label=Passwort]')).evaluate((i) => i.value);
+    await clickButton(page, 'Fertig');
+    const clara = app.client();
+    assert.equal((await clara.post('/api/auth/login', { username: 'clara', password })).status, 200);
+    const list = await clara.createList('Claras Liste');
+
+    const manage = async (option) => {
+        await (await page.waitForSelector('button[aria-label="clara verwalten"]')).click();
+        await (await page.waitForSelector(`dialog ::-p-xpath(.//button[.//b[text()="${option}"]])`)).click();
+    };
+    await manage('Sperren');
+    await waitForText(page, 'Gesperrt');
+    assert.equal((await clara.get('/api/lists')).status, 401);
+    await manage('Entsperren');
+    await page.waitForFunction(() => !document.querySelector('.tag.danger'));
+
+    await page.click('.tabs a[href="/admin/lists"]');
+    await page.type('input[type=search]', 'clara');
+    await page.waitForFunction(() => document.querySelectorAll('.rows li').length === 1);
+    await page.click('.rows a');
+    await waitForText(page, 'Du bearbeitest als Admin die Liste von clara.');
+    await add(page, 'Vom Admin');
+    await settled(page);
+    // Changes by others show up live in a foreign list as well.
+    await clara.post('/api/auth/login', { username: 'clara', password });
+    await clara.addItem(`/api/lists/${list.id}`, 'Von Clara');
+    await waitForItem(page, 'Von Clara');
+    await page.click('a[aria-label="Zurück zur Übersicht"]');
+    await page.waitForFunction(() => location.pathname === '/admin/lists');
+
+    await page.click('.tabs a[href="/admin"]');
+    await manage('Konto löschen');
+    await waitForText(page, '1 Liste wird mitgelöscht');
+    await clickButton(page, 'Konto löschen');
+    await waitForText(page, 'clara wurde gelöscht');
+    assert.equal((await clara.post('/api/auth/login', { username: 'clara', password })).status, 401);
+});
+
 test('installable as an app, no horizontal scrolling on small phones', async () => {
     const page = await open('/', { user: 'anna' });
+    await app.pool.query("UPDATE users SET is_admin = 1 WHERE username = 'anna'");
     await page.evaluate(() => navigator.serviceWorker.ready);
     const cdp = await page.createCDPSession();
     const manifest = await cdp.send('Page.getAppManifest');
@@ -339,7 +391,7 @@ test('installable as an app, no horizontal scrolling on small phones', async () 
     const list = await page.api.createList('Donaudampfschifffahrtsgesellschaftskapitänsmütze', 'public');
     await page.api.addItem(`/api/lists/${list.id}`, 'x'.repeat(120), 'y'.repeat(50));
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
-    for (const url of ['/', `/lists/${list.id}`, `/lists/${list.id}?share`, '/settings', '/nope']) {
+    for (const url of ['/', `/lists/${list.id}`, `/lists/${list.id}?share`, '/settings', '/admin', '/admin/lists', '/nope']) {
         await page.goto(base + url);
         await new Promise((r) => { setTimeout(r, 300); });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), url);

@@ -27,9 +27,15 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Beim ersten Start werden Zertifikate, Datenbank und Tabellen angelegt, das dauert bis zu einer Minute. Wenn `app` und `db` als `healthy` angezeigt werden, öffne `http://<server>:3000` und registriere dein Konto.
+Beim ersten Start werden Zertifikate, Datenbank und Tabellen angelegt, das dauert bis zu einer Minute. Wenn `app` und `db` als `healthy` angezeigt werden, öffne `http://<server>:3000` und registriere dein Konto. Mache es anschließend zum Admin:
 
-Sollen danach keine weiteren Konten entstehen: `REGISTRATION_ENABLED=false` in `.env`, dann `docker compose up -d`.
+```sh
+docker compose exec app node src/cli/set-admin.js <benutzername>
+```
+
+Nach dem Neuladen der Seite erscheint oben „Verwaltung“ (auf dem Handy ein Schild-Symbol).
+
+Soll sich danach niemand mehr selbst registrieren: `REGISTRATION_ENABLED=false` in `.env`, dann `docker compose up -d`. Admins können in der Verwaltung weiterhin Konten anlegen.
 
 ## 4. HTTPS einrichten
 
@@ -89,17 +95,34 @@ Datenbankänderungen spielt die App beim Start selbst ein, vorhandene Daten blei
 
 Innerhalb von MySQL 9.7 bringt `docker compose pull db certs` vor dem `up` die neuesten Fehlerkorrekturen. Ein Wechsel auf eine andere MySQL-Hauptversion lässt sich nicht zurücknehmen, vorher unbedingt sichern.
 
-## 7. Verwaltung
+## 7. Betrieb
 
 | Aufgabe | Befehl |
 |---|---|
 | Protokoll ansehen | `docker compose logs -f app` |
 | Neu starten | `docker compose restart app` |
 | Stoppen, Daten bleiben | `docker compose down` |
+| Admin-Rechte vergeben | `docker compose exec app node src/cli/set-admin.js <benutzername>` |
+| Admin-Rechte entziehen | `docker compose exec app node src/cli/set-admin.js <benutzername> --revoke` |
 | Passwort zurücksetzen | `docker compose exec app node src/cli/reset-password.js <benutzername>` |
 | Backup | `./scripts/backup.sh` ([Details](BACKUP.md)) |
 
 > `docker compose down -v` löscht die Datenbank **endgültig**.
+
+## 8. Verwaltung für Admins
+
+| Bereich | Möglichkeiten |
+|---|---|
+| Benutzer | Suchen, anlegen, sperren und entsperren, Passwort zurücksetzen, Admin-Rechte vergeben und entziehen, löschen |
+| Listen | Alle Listen suchen, öffnen, bearbeiten, teilen und löschen, auch private |
+
+- **Sperren** meldet alle Geräte ab und verhindert die Anmeldung. Die Listen bleiben erhalten, auch für Eingeladene und über Freigabelinks.
+- **Löschen** entfernt das Konto und alle eigenen Listen endgültig, auch für alle, mit denen sie geteilt sind.
+- **Neue Passwörter** erzeugt der Server zufällig und zeigt sie genau einmal an.
+- Das eigene Konto lässt sich hier nicht ändern. So bleibt immer mindestens ein Admin übrig.
+- Änderungen an Konten stehen im Protokoll: `docker compose logs app | grep Verwaltung`
+
+> Admins können private Listen lesen. Weise andere Benutzer darauf hin.
 
 ## Fehlersuche
 

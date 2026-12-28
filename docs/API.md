@@ -25,14 +25,14 @@ JSON über HTTP unter `/api`. Die Anmeldung läuft über ein Session-Cookie, Fre
 
 | Anfrage | Body | Antwort |
 |---|---|---|
-| `GET /api/session` | | `{ user, registrationEnabled }`, `user` ist `null` ohne Anmeldung |
+| `GET /api/session` | | `{ user, registrationEnabled }`, `user` ist `null` ohne Anmeldung, sonst `{ id, username, isAdmin }` |
 | `GET /api/captcha` | | `{ id, svg, expiresInSeconds }` |
 | `POST /api/auth/register` | `username`, `password`, `captchaId`, `captchaAnswer` | 201 `{ user }` |
 | `POST /api/auth/login` | `username`, `password` | `{ user }` |
 | `POST /api/auth/logout` | | 204 |
 | `POST /api/auth/password` | `currentPassword`, `newPassword` | 204, meldet andere Geräte ab |
 
-Fehlercodes: `CAPTCHA_WRONG` (derselbe Code darf erneut versucht werden), `CAPTCHA_EXPIRED` (neues Bild nötig), `USERNAME_TAKEN`, `REGISTRATION_DISABLED`, `INVALID_CREDENTIALS`, `WRONG_PASSWORD`.
+Fehlercodes: `CAPTCHA_WRONG` (derselbe Code darf erneut versucht werden), `CAPTCHA_EXPIRED` (neues Bild nötig), `USERNAME_TAKEN`, `REGISTRATION_DISABLED`, `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `WRONG_PASSWORD`.
 
 ## Listen
 
@@ -45,7 +45,7 @@ Fehlercodes: `CAPTCHA_WRONG` (derselbe Code darf erneut versucht werden), `CAPTC
 | `DELETE /api/lists/:id` | Eigentümer | | 204 |
 | `POST /api/lists/:id/share-link` | Eigentümer | | `{ list }` mit neuem `shareToken`, der alte ist ungültig |
 
-`role` ist `owner`, `write`, `read` oder `link`. `shareToken` sieht nur der Eigentümer.
+`role` ist `owner`, `admin`, `write`, `read` oder `link`. Admins dürfen auf allen Listen dasselbe wie der Eigentümer. `shareToken` sehen nur Eigentümer und Admins.
 
 Der Wechsel auf `private` mit vorhandenen Mitgliedern ergibt 409 `HAS_MEMBERS`, bis `removeMembers: true` mitgeschickt wird.
 
@@ -74,6 +74,21 @@ Alle drei brauchen Schreibrecht und dürfen gefahrlos wiederholt werden.
 
 `GET /api/shared/:token` liefert die Liste. Unter `/api/shared/:token/items` gelten dieselben Anfragen wie bei Einträgen. Alles andere ist über den Link nicht erreichbar.
 
+## Verwaltung
+
+Nur für Admins, alle anderen erhalten 403. Fremde Listen ändern Admins über `/api/lists/:id`.
+
+| Anfrage | Body | Antwort |
+|---|---|---|
+| `GET /api/admin/users?search=&page=` | | `{ users, total, pageSize }` |
+| `POST /api/admin/users` | `username` | 201 `{ user, password }` |
+| `PATCH /api/admin/users/:userId` | `isAdmin?`, `disabled?` | 204 |
+| `POST /api/admin/users/:userId/reset-password` | | `{ password }` |
+| `DELETE /api/admin/users/:userId` | | 204, löscht auch alle Listen des Kontos |
+| `GET /api/admin/lists?search=&page=` | | `{ lists, total, pageSize }`, sucht in Name und Eigentümer |
+
+Änderungen am eigenen Konto ergeben 400 `IS_SELF`.
+
 ## Live-Aktualisierung
 
 `GET /api/events` (angemeldet) oder `GET /api/events?share=<token>` liefert Server-Sent Events:
@@ -86,7 +101,7 @@ event: list
 data: {"id":"90efe11c-…","version":7}
 ```
 
-`list` meldet nur, dass sich etwas geändert hat, den Inhalt lädt der Client über die API. `version: null` bedeutet, dass die Liste gelöscht wurde.
+`list` meldet nur, dass sich etwas geändert hat, den Inhalt lädt der Client über die API. `version: null` bedeutet, dass die Liste gelöscht wurde. Admins erhalten für Listen, an denen sie nicht beteiligt sind, stattdessen das Ereignis `foreign-list` mit demselben Inhalt.
 
 ## Zustand
 

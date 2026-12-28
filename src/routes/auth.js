@@ -3,7 +3,7 @@
 const express = require('express');
 const { promisify } = require('node:util');
 const v = require('../validation');
-const { HttpError, badRequest, unauthorized } = require('../errors');
+const { HttpError, badRequest, forbidden, unauthorized } = require('../errors');
 
 const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -18,13 +18,18 @@ async function startSession(req, user) {
 /** Loads the signed-in user from the database for every API request. */
 function loadUser(users) {
     return async (req, res, next) => {
-        req.user = req.session.userId ? await users.findById(req.session.userId) : null;
+        req.user = req.session.userId ? await users.findActive(req.session.userId) : null;
         next();
     };
 }
 
 function requireUser(req, res, next) {
     next(req.user ? undefined : unauthorized());
+}
+
+function requireAdmin(req, res, next) {
+    if (!req.user) return next(unauthorized());
+    next(req.user.isAdmin ? undefined : forbidden('Dieser Bereich ist Administratoren vorbehalten.'));
 }
 
 function authRoutes({ users, captcha, store, hub, limit, config }) {
@@ -82,12 +87,12 @@ function authRoutes({ users, captcha, store, hub, limit, config }) {
             throw badRequest('WRONG_PASSWORD', 'Das aktuelle Passwort ist falsch.', { field: 'currentPassword' });
         }
         await users.setPassword(req.user.id, v.newPassword(b.newPassword, req.user.username, 'newPassword'));
-        await store.destroyOthers(req.user.id, req.sessionID);
-        hub.closeOtherSessions(req.user.id, req.sessionID);
+        await store.destroyUser(req.user.id, req.sessionID);
+        hub.closeUser(req.user.id, req.sessionID);
         res.status(204).end();
     });
 
     return router;
 }
 
-module.exports = { authRoutes, loadUser, requireUser };
+module.exports = { authRoutes, loadUser, requireUser, requireAdmin };

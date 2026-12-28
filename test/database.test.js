@@ -110,6 +110,20 @@ test('restarting and updating keeps existing data', async () => {
     }
 });
 
+test('updating from version 1.0.0 keeps all accounts and grants no rights', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ezc-migrations-'));
+    fs.copyFileSync(path.join(MIGRATIONS_DIR, '001_init.sql'), path.join(dir, '001_init.sql'));
+    try {
+        await resetDatabase({ dir });
+        await app.pool.query("INSERT INTO users (id, username, password_hash, created_at) VALUES (UUID(), 'keeper', 'x', NOW())");
+        assert.ok((await migrate(db, { log: silent })).includes('002_admin.sql'));
+        const [[user]] = await app.pool.query('SELECT username, is_admin, disabled FROM users');
+        assert.deepEqual({ ...user }, { username: 'keeper', is_admin: 0, disabled: 0 });
+    } finally {
+        fs.rmSync(dir, { recursive: true });
+    }
+});
+
 test('transactions roll back completely and deadlocks are retried', async () => {
     await assert.rejects(withTransaction(app.pool, async (conn) => {
         await conn.query("UPDATE users SET username = 'renamed' WHERE username = 'keeper'");

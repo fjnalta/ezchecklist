@@ -15,7 +15,7 @@ IDs sind zufällige UUIDs. IDs von Einträgen vergibt der Client, damit Einträg
 
 ## Tabellen
 
-**users**: `id`, `username` (eindeutig, ohne Unterscheidung von Groß- und Kleinschreibung), `password_hash` (Argon2id), `created_at`
+**users**: `id`, `username` (eindeutig, ohne Unterscheidung von Groß- und Kleinschreibung), `password_hash` (Argon2id), `created_at`, `is_admin`, `disabled` (gesperrt)
 
 **lists**
 
@@ -47,6 +47,7 @@ Wird ein Benutzer oder eine Liste gelöscht, entfernt MySQL alle abhängigen Zei
 |---|---|
 | `uq_users_username` | Anmeldung, Einladung |
 | `uq_lists_share_token` | Zugriff über Freigabelink |
+| `ix_users_admin` | Prüfung, dass ein Admin übrig bleibt |
 | `ix_lists_owner` | Übersicht eigener Listen |
 | `ix_items_list` | Einträge einer Liste in Reihenfolge |
 | `ix_permissions_user` | Mit mir geteilte Listen |
@@ -58,7 +59,7 @@ Beim Start führt die App alle Dateien aus `src/migrations` aus, die noch nicht 
 
 Neue Änderung:
 
-1. Datei mit der nächsten Nummer anlegen, z. B. `002_item_category.sql`.
+1. Datei mit der nächsten Nummer anlegen, z. B. `003_item_category.sql`.
 2. Nur ergänzen (`ADD COLUMN ... NULL`, `CREATE TABLE`), keine Daten löschen.
 3. Ausgelieferte Dateien nie mehr ändern.
 

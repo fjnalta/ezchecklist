@@ -72,7 +72,15 @@ Listen anlegen, umbenennen und teilen erfordert eine Verbindung. Die Eingaben bl
 | Geteilt | Eingeladene Personen, lesend oder schreibend |
 | Öffentlich | Zusätzlich jeder mit dem Link, lesend und schreibend auf Einträge |
 
-Name, Beschreibung, Rechte und Löschen bleiben immer beim Eigentümer. Eingeladene haben sofort Zugriff und können eine Liste selbst verlassen.
+Name, Beschreibung, Rechte und Löschen bleiben beim Eigentümer und bei Admins. Eingeladene haben sofort Zugriff und können eine Liste selbst verlassen.
+
+## Verwaltung
+
+- Admin wird man nur über die Kommandozeile oder durch einen anderen Admin, nie durch die Registrierung. Sonst könnte auf einem frisch veröffentlichten Server eine fremde Person schneller sein.
+- Das Recht wird bei jeder Anfrage aus der Datenbank gelesen. Entzug und Sperre wirken sofort.
+- Listenzugriff entscheidet auch für Admins allein `access.js`. Fremde Listen erscheinen nur in der Verwaltung und sind beim Öffnen gekennzeichnet.
+- Niemand kann das eigene Konto sperren, löschen oder herabstufen. Kontoänderungen sperren alle Admin-Zeilen und prüfen danach das Recht erneut, sodass sich auch zwei Admins nicht gleichzeitig gegenseitig entfernen können.
+- Admins können private Listen lesen. Eine Verschlüsselung, die das verhindert, gibt es nicht.
 
 ## Sicherheit
 
@@ -91,6 +99,6 @@ Name, Beschreibung, Rechte und Löschen bleiben immer beim Eigentümer. Eingelad
 ## Bekannte Grenzen
 
 - Es darf nur **eine** App-Instanz laufen. Live-Verteilung und Anfragelimits liegen im Arbeitsspeicher.
-- Ohne E-Mail-Adresse gibt es kein „Passwort vergessen“. Zurücksetzen geht über die [Kommandozeile](INSTALLATION.md#7-verwaltung).
+- Ohne E-Mail-Adresse gibt es kein „Passwort vergessen“. Zurücksetzen können Admins oder die [Kommandozeile](INSTALLATION.md#7-betrieb).
 - Das CAPTCHA ist ein Bild ohne Audio-Alternative. Es hält einfache Bots ab, aber keine gezielte Texterkennung; dagegen wirken die Limits.
 - iOS kann Daten nicht installierter Webseiten nach sieben Tagen ohne Nutzung löschen. Für die App auf dem Home-Bildschirm gilt das nicht.

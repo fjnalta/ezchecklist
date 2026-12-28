@@ -23,7 +23,7 @@ function present(list, role) {
         createdAt: list.createdAt,
         updatedAt: list.updatedAt,
     };
-    if (role === 'owner') result.shareToken = list.shareToken;
+    if (role === 'owner' || role === 'admin') result.shareToken = list.shareToken;
     // Login names are not shown to anonymous holders of a share link.
     if (role !== 'link') result.owner = list.ownerName;
     return result;
@@ -78,9 +78,9 @@ class ListService {
     }
 
     /** changes: { name?, description?, visibility?, removeMembers? } */
-    async update(userId, listId, changes) {
+    async update(ref, changes) {
         const removed = await withTransaction(this.pool, async (conn) => {
-            const { list } = await requireList(conn, { listId, userId }, 'manage', { lock: true });
+            const { list } = await requireList(conn, ref, 'manage', { lock: true });
             const next = {
                 name: changes.name ?? list.name,
                 description: changes.description === undefined ? list.description : changes.description,
@@ -88,106 +88,106 @@ class ListService {
             };
             let removedIds = [];
             if (next.visibility === 'private' && list.visibility !== 'private') {
-                const [members] = await conn.execute('SELECT user_id AS id FROM list_permissions WHERE list_id = ?', [listId]);
+                const [members] = await conn.execute('SELECT user_id AS id FROM list_permissions WHERE list_id = ?', [ref.listId]);
                 if (members.length && !changes.removeMembers) {
                     throw conflict('HAS_MEMBERS', 'Die Liste ist noch mit anderen geteilt. Beim Umstellen auf „Privat“ verlieren sie den Zugriff.', {
                         members: members.length,
                     });
                 }
-                await conn.execute('DELETE FROM list_permissions WHERE list_id = ?', [listId]);
+                await conn.execute('DELETE FROM list_permissions WHERE list_id = ?', [ref.listId]);
                 removedIds = members.map((m) => m.id);
             }
             const token = next.visibility === 'public' ? (list.shareToken ?? newToken()) : null;
             await conn.execute(
                 `UPDATE lists SET name = ?, description = ?, visibility = ?, share_token = ?,
                         version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-                [next.name, next.description, next.visibility, token, listId],
+                [next.name, next.description, next.visibility, token, ref.listId],
             );
             return removedIds;
         });
-        await this.hub.listChanged(listId, removed);
-        return this.get({ listId, userId });
+        await this.hub.listChanged(ref.listId, removed);
+        return this.get(ref);
     }
 
-    async remove(userId, listId) {
-        const members = await withTransaction(this.pool, async (conn) => {
-            await requireList(conn, { listId, userId }, 'manage', { lock: true });
-            const [rows] = await conn.execute('SELECT user_id AS id FROM list_permissions WHERE list_id = ?', [listId]);
-            await conn.execute('DELETE FROM lists WHERE id = ?', [listId]);
-            return rows.map((r) => r.id);
+    async remove(ref) {
+        const informed = await withTransaction(this.pool, async (conn) => {
+            const { list } = await requireList(conn, ref, 'manage', { lock: true });
+            const [rows] = await conn.execute('SELECT user_id AS id FROM list_permissions WHERE list_id = ?', [ref.listId]);
+            await conn.execute('DELETE FROM lists WHERE id = ?', [ref.listId]);
+            return [list.ownerId, ...rows.map((r) => r.id)];
         });
-        await this.hub.listChanged(listId, [userId, ...members]);
+        await this.hub.listChanged(ref.listId, informed);
     }
 
     /** New share link, the old one becomes invalid immediately */
-    async rotateLink(userId, listId) {
+    async rotateLink(ref) {
         await withTransaction(this.pool, async (conn) => {
-            const { list } = await requireList(conn, { listId, userId }, 'manage', { lock: true });
+            const { list } = await requireList(conn, ref, 'manage', { lock: true });
             if (list.visibility !== 'public') throw badRequest('NOT_PUBLIC', 'Nur öffentliche Listen haben einen Freigabelink.');
             await conn.execute(
                 'UPDATE lists SET share_token = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?',
-                [newToken(), listId],
+                [newToken(), ref.listId],
             );
         });
-        await this.hub.listChanged(listId);
-        return this.get({ listId, userId });
+        await this.hub.listChanged(ref.listId);
+        return this.get(ref);
     }
 
-    async members(userId, listId) {
-        await requireList(this.pool, { listId, userId }, 'manage');
+    async members(ref) {
+        await requireList(this.pool, ref, 'manage');
         const [rows] = await this.pool.execute(
             `SELECT u.id, u.username, p.role FROM list_permissions p JOIN users u ON u.id = p.user_id
              WHERE p.list_id = ? ORDER BY u.username`,
-            [listId],
+            [ref.listId],
         );
         return rows;
     }
 
-    async addMember(userId, listId, username, role) {
+    async addMember(ref, username, role) {
         await withTransaction(this.pool, async (conn) => {
-            const { list } = await requireList(conn, { listId, userId }, 'manage', { lock: true });
-            const [[target]] = await conn.execute('SELECT id FROM users WHERE username = ?', [username]);
+            const { list } = await requireList(conn, ref, 'manage', { lock: true });
+            const [[target]] = await conn.execute('SELECT id, username FROM users WHERE username = ?', [username]);
             if (!target) throw notFound('USER_NOT_FOUND', `„${username}“ wurde nicht gefunden.`);
-            if (target.id === userId) throw badRequest('IS_OWNER', 'Die Liste gehört dir bereits.');
-            const [[{ n }]] = await conn.execute('SELECT COUNT(*) AS n FROM list_permissions WHERE list_id = ?', [listId]);
+            if (target.id === list.ownerId) throw badRequest('IS_OWNER', `Die Liste gehört „${target.username}“ bereits.`);
+            const [[{ n }]] = await conn.execute('SELECT COUNT(*) AS n FROM list_permissions WHERE list_id = ?', [ref.listId]);
             if (n >= MAX_MEMBERS) throw badRequest('LIMIT_REACHED', `Eine Liste kann mit höchstens ${MAX_MEMBERS} Personen geteilt werden.`);
             await conn.execute(
                 `INSERT INTO list_permissions (list_id, user_id, role, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))
                  ON DUPLICATE KEY UPDATE role = ?`,
-                [listId, target.id, role, role],
+                [ref.listId, target.id, role, role],
             );
             // The first invitation turns a private list into a shared one.
             await conn.execute(
                 'UPDATE lists SET visibility = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?',
-                [list.visibility === 'private' ? 'shared' : list.visibility, listId],
+                [list.visibility === 'private' ? 'shared' : list.visibility, ref.listId],
             );
         });
-        await this.hub.listChanged(listId);
-        return this.members(userId, listId);
+        await this.hub.listChanged(ref.listId);
+        return this.members(ref);
     }
 
-    async changeMember(userId, listId, memberId, role) {
+    async changeMember(ref, memberId, role) {
         await withTransaction(this.pool, async (conn) => {
-            await requireList(conn, { listId, userId }, 'manage', { lock: true });
-            const [rows] = await conn.execute('SELECT 1 FROM list_permissions WHERE list_id = ? AND user_id = ?', [listId, memberId]);
+            await requireList(conn, ref, 'manage', { lock: true });
+            const [rows] = await conn.execute('SELECT 1 FROM list_permissions WHERE list_id = ? AND user_id = ?', [ref.listId, memberId]);
             if (!rows.length) throw memberNotFound();
-            await conn.execute('UPDATE list_permissions SET role = ? WHERE list_id = ? AND user_id = ?', [role, listId, memberId]);
-            await touch(conn, listId);
+            await conn.execute('UPDATE list_permissions SET role = ? WHERE list_id = ? AND user_id = ?', [role, ref.listId, memberId]);
+            await touch(conn, ref.listId);
         });
-        await this.hub.listChanged(listId);
-        return this.members(userId, listId);
+        await this.hub.listChanged(ref.listId);
+        return this.members(ref);
     }
 
-    /** Owners revoke access; members can leave the list themselves. */
-    async removeMember(userId, listId, memberId) {
+    /** Managers revoke access; members can leave the list themselves. */
+    async removeMember(ref, memberId) {
         await withTransaction(this.pool, async (conn) => {
-            const { role } = await requireList(conn, { listId, userId }, 'read', { lock: true });
-            if (role !== 'owner' && memberId !== userId) throw forbidden();
-            const [result] = await conn.execute('DELETE FROM list_permissions WHERE list_id = ? AND user_id = ?', [listId, memberId]);
+            const { can } = await requireList(conn, ref, 'read', { lock: true });
+            if (!can.manage && memberId !== ref.userId) throw forbidden();
+            const [result] = await conn.execute('DELETE FROM list_permissions WHERE list_id = ? AND user_id = ?', [ref.listId, memberId]);
             if (!result.affectedRows) throw memberNotFound();
-            await touch(conn, listId);
+            await touch(conn, ref.listId);
         });
-        await this.hub.listChanged(listId, [memberId]);
+        await this.hub.listChanged(ref.listId, [memberId]);
     }
 }
 

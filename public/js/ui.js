@@ -142,6 +142,9 @@ export function countText({ total, done }) {
     return `${total - done} von ${total} offen`;
 }
 
+/** Owners and administrators may change a list itself, not only its items. */
+export const canManage = (list) => list.role === 'owner' || list.role === 'admin';
+
 /** Keeps existing rows (and their focus) while bringing them into the given order. */
 export function reconcile(container, items, create, update) {
     const existing = new Map([...container.children].map((el) => [el.dataset.key, el]));

@@ -21,7 +21,7 @@ function eventRoutes({ pool, hub, config }) {
         if (hub.countByIp(req.ip) >= config.limits.streamsPerIp) {
             throw new HttpError(429, 'RATE_LIMITED', 'Zu viele offene Verbindungen.');
         }
-        hub.connect(req, res, { userId: req.user?.id ?? null, sessionId: req.user ? req.sessionID : null, share });
+        hub.connect(req, res, { userId: req.user?.id ?? null, isAdmin: req.user?.isAdmin ?? false, sessionId: req.user ? req.sessionID : null, share });
     });
 
     return router;

@@ -96,9 +96,20 @@ function uuid(value, field) {
     return value;
 }
 
+/** Optional search text and page number from the query string */
+function search(value) {
+    return text(value ?? '', { field: 'search', label: 'Die Suche', max: 100 });
+}
+
+function page(value) {
+    const n = Number(value ?? 1);
+    if (!Number.isInteger(n) || n < 1 || n > 100000) throw badRequest('INVALID_INPUT', 'Ungültige Seite.', { field: 'page' });
+    return n;
+}
+
 const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 const isToken = (v) => typeof v === 'string' && TOKEN.test(v);
 
 module.exports = {
-    body, listName, listDescription, itemName, itemQuantity, username, newPassword, oneOf, boolean, uuid, isUuid, isToken,
+    body, listName, listDescription, itemName, itemQuantity, username, newPassword, oneOf, boolean, uuid, search, page, isUuid, isToken,
 };

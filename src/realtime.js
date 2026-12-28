@@ -27,14 +27,14 @@ class RealtimeHub {
     }
 
     /** share: { listId, token } when connected through a share link */
-    connect(req, res, { userId = null, sessionId = null, share = null }) {
+    connect(req, res, { userId = null, isAdmin = false, sessionId = null, share = null }) {
         res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-store, no-transform',
             Connection: 'keep-alive',
             'X-Accel-Buffering': 'no',
         });
-        const connection = { res, userId, sessionId, share, ip: req.ip };
+        const connection = { res, userId, isAdmin, sessionId, share, ip: req.ip };
         this.connections.add(connection);
         const remove = () => this.connections.delete(connection);
         res.on('close', remove);
@@ -64,7 +64,11 @@ class RealtimeHub {
             const token = rows[0]?.token ?? null;
             for (const c of [...this.connections]) {
                 const viaShare = c.share?.listId === listId;
-                if (!viaShare && !users.has(c.userId)) continue;
+                if (!viaShare && !users.has(c.userId)) {
+                    // Administrators may have any list open without being part of it.
+                    if (c.isAdmin) this.send(c, 'foreign-list', message);
+                    continue;
+                }
                 this.send(c, 'list', message);
                 if (viaShare && c.share.token !== token) {
                     c.share = null; // link has been revoked
@@ -81,7 +85,8 @@ class RealtimeHub {
         for (const c of [...this.connections]) if (c.sessionId === sessionId) c.res.end();
     }
 
-    closeOtherSessions(userId, keepSessionId) {
+    /** Closes all streams of a user, except those of keepSessionId */
+    closeUser(userId, keepSessionId = null) {
         for (const c of [...this.connections]) {
             if (c.userId === userId && c.sessionId !== keepSessionId) c.res.end();
         }
