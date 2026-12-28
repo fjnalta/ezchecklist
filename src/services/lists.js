@@ -18,13 +18,14 @@ function present(list, role) {
         name: list.name,
         description: list.description,
         visibility: list.visibility,
-        owner: list.ownerName,
         role,
         version: list.version,
         createdAt: list.createdAt,
         updatedAt: list.updatedAt,
     };
     if (role === 'owner') result.shareToken = list.shareToken;
+    // Login names are not shown to anonymous holders of a share link.
+    if (role !== 'link') result.owner = list.ownerName;
     return result;
 }
 

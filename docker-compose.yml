@@ -1,0 +1,90 @@
+name: ezchecklist
+
+services:
+  # Runs once and creates the TLS certificates for the database connection.
+  certs:
+    image: mysql:9.7
+    entrypoint: ["sh", "/make-certs.sh"]
+    user: root
+    network_mode: none
+    restart: "no"
+    volumes:
+      - ./docker/db/make-certs.sh:/make-certs.sh:ro
+      - db_certs:/certs
+
+  db:
+    image: mysql:9.7
+    command:
+      - --ssl-ca=/certs/ca.pem
+      - --ssl-cert=/certs/server-cert.pem
+      - --ssl-key=/certs/server-key.pem
+      - --require-secure-transport=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --mysqlx=OFF
+      # Backups are made with mysqldump (docs/BACKUP.md), binary logs would only fill the disk.
+      - --skip-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Bitte zuerst ./scripts/setup.sh ausfuehren}
+      MYSQL_DATABASE: ${DB_NAME:-ezchecklist}
+      MYSQL_USER: ${DB_USER:-ezchecklist}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Bitte zuerst ./scripts/setup.sh ausfuehren}
+    volumes:
+      - db_data:/var/lib/mysql
+      - db_certs:/certs:ro
+    networks: [backend]
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    healthcheck:
+      # Via TCP: during its first initialisation MySQL only listens on the socket.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" --ssl-mode=REQUIRED -e 'SELECT 1' \"$$MYSQL_DATABASE\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+      start_interval: 2s
+    restart: unless-stopped
+    stop_grace_period: 1m
+
+  app:
+    build: .
+    image: ezchecklist
+    environment:
+      APP_URL: ${APP_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Bitte zuerst ./scripts/setup.sh ausfuehren}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-180}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-ezchecklist}
+      DB_USER: ${DB_USER:-ezchecklist}
+      DB_PASSWORD: ${DB_PASSWORD:?Bitte zuerst ./scripts/setup.sh ausfuehren}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_SSL: verify-ca
+      DB_SSL_CA: /certs/ca.pem
+    volumes:
+      - db_certs:/certs:ro
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-3000}:3000"
+    networks: [backend, frontend]
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  frontend:
+  # The database has no access to the internet and is not reachable from outside.
+  backend:
+    internal: true
+
+volumes:
+  db_data:
+  db_certs:

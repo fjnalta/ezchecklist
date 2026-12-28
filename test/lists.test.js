@@ -224,6 +224,7 @@ describe('public share links', () => {
         const seen = (await c.guest.get(base)).body.list;
         assert.equal(seen.role, 'link');
         assert.equal('shareToken' in seen, false);
+        assert.equal('owner' in seen, false, 'login names stay private');
         assert.equal(seen.items[0].done, true);
         assert.equal((await c.guest.delete(`${base}/items/${item.id}`)).status, 200);
     });
