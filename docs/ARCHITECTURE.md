@@ -1,106 +1,106 @@
-# Architektur
+# Architecture
 
 ```mermaid
 flowchart LR
-    B["Browser / PWA<br>Service Worker, IndexedDB"] -- HTTPS --> P[Reverse Proxy]
+    B["Browser / PWA<br>Service worker, IndexedDB"] -- HTTPS --> P[Reverse proxy]
     P -- HTTP --> A["app<br>Node.js, Express"]
     A -- TLS --> D[("db<br>MySQL 9.7")]
     A -. "Server-Sent Events" .-> B
 ```
 
-Ein Node-Prozess liefert Oberfläche und API aus. Es gibt keinen Build-Schritt, im Browser laufen die Dateien aus `public/` unverändert.
+A single Node process serves the user interface and the API. There is no build step; the browser runs the files from `public/` unchanged.
 
-| Ort | Aufgabe |
+| Location | Purpose |
 |---|---|
-| `src/server.js` | Start: Konfiguration, Warten auf MySQL, Migrationen, geordnetes Beenden |
-| `src/app.js` | Zusammenbau von Middleware, API und Oberfläche |
-| `src/security.js` | HTTP-Header, Sitzungen, CSRF-Schutz, Anfragelimits |
-| `src/services/access.js` | **Einzige** Stelle, die über den Zugriff auf Listen entscheidet |
-| `src/services/` | Fachlogik und SQL |
-| `src/routes/` | HTTP-Schicht: Eingaben prüfen, Dienste aufrufen |
-| `src/realtime.js` | Verteilt Änderungshinweise |
-| `public/js/store.js` | Zustand im Browser, Zwischenspeicher, Ausgangskorb |
-| `public/js/ops.js` | Reine Funktionen für ausstehende Änderungen |
-| `public/sw.js` | Offline-Verfügbarkeit der Oberfläche |
+| `src/server.js` | Startup: configuration, waiting for MySQL, migrations, clean shutdown |
+| `src/app.js` | Assembles middleware, API and user interface |
+| `src/security.js` | HTTP headers, sessions, CSRF protection, rate limits |
+| `src/services/access.js` | The **only** place that decides about access to lists |
+| `src/services/` | Business logic and SQL |
+| `src/routes/` | HTTP layer: validates input, calls the services |
+| `src/realtime.js` | Distributes change notifications |
+| `public/js/store.js` | State in the browser, cache, outbox |
+| `public/js/ops.js` | Pure functions for pending changes |
+| `public/sw.js` | Makes the user interface available offline |
 
 ## CAPTCHA
 
-Die frühere Anwendung meldete „CAPTCHA ist falsch oder abgelaufen“, obwohl die Eingabe stimmte. Ihr Quellcode lag bei der Neuentwicklung nicht vor. [test/captcha-regression.test.js](../test/captcha-regression.test.js) baut deshalb das übliche Muster nach, die Lösung in der Session, und reproduziert drei Ursachen, die genau zu dieser Meldung führen:
+The previous application reported "CAPTCHA is wrong or expired" even though the input was correct. Its source code was not available for the rewrite. [test/captcha-regression.test.js](../test/captcha-regression.test.js) therefore rebuilds the usual pattern, with the solution stored in the session, and reproduces three causes that lead to exactly this message:
 
-1. Ein `Secure`-Cookie wird über `http://` nie gespeichert, jede Anfrage beginnt eine neue Session.
-2. Eine parallele Anfrage hat die Session vor dem CAPTCHA geladen und überschreibt sie danach mit dem alten Stand.
-3. Zwei gleichzeitige erste Anfragen erhalten zwei Sessions, im Browser überlebt nur ein Cookie.
+1. A `Secure` cookie is never stored over `http://`, so every request starts a new session.
+2. A parallel request loaded the session before the CAPTCHA was created and afterwards overwrites it with the old state.
+3. Two simultaneous first requests receive two sessions, but only one cookie survives in the browser.
 
-Jetzt ist jede Aufgabe eine eigene Datenbankzeile mit zufälliger ID. Sie wird gespeichert, **bevor** das Bild an den Browser geht, und der Browser schickt die ID bei der Registrierung mit. Cookies und parallele Anfragen spielen keine Rolle mehr. Ein Tippfehler verbraucht die Aufgabe nicht, und „falsch“ und „abgelaufen“ sind getrennte Meldungen.
+Now every challenge is its own database row with a random ID. It is stored **before** the image is sent to the browser, and the browser sends the ID along with the registration. Cookies and parallel requests no longer matter. A typo does not use up the challenge, and "wrong" and "expired" are separate messages.
 
-Nach der Anmeldung prüft der Browser außerdem, ob sein Cookie wirklich ankommt, und nennt andernfalls die Ursache.
+After signing in, the browser also checks whether its cookie really arrives, and names the cause if it does not.
 
-## Sitzungen
+## Sessions
 
-`express-session` mit eigenem Speicher auf dem vorhandenen `mysql2`-Pool. Gespeichert wird nur der Hash der Session-ID.
+`express-session` with a custom store on the existing `mysql2` pool. Only the hash of the session ID is stored.
 
-- **HTTP und HTTPS** verwenden getrennte Cookies (`ezchecklist` und `__Host-ezchecklist` mit `Secure`), weil ein Browser ein `Secure`-Cookie über HTTP weder sendet noch ersetzen lässt.
-- Bei jeder Anmeldung entsteht eine neue Session-ID (Schutz vor Session-Fixation).
-- Besucher ohne Anmeldung erhalten keine Session.
-- Nach der Anmeldung ändert sich an einer Session nur noch die Laufzeit, höchstens einmal täglich und als reines `UPDATE`. Parallele Anfragen können daher nichts überschreiben und eine Abmeldung nicht rückgängig machen.
+- **HTTP and HTTPS** use separate cookies (`ezchecklist` and `__Host-ezchecklist` with `Secure`), because a browser neither sends a `Secure` cookie over HTTP nor allows it to be replaced there.
+- Every sign-in creates a new session ID (protection against session fixation).
+- Visitors who are not signed in do not get a session.
+- After signing in, only the expiry of a session changes, at most once a day and as a pure `UPDATE`. Parallel requests therefore cannot overwrite anything or undo a sign-out.
 
-## Datenbankverbindung
+## Database connection
 
-MySQL 9 kennt nur noch `caching_sha2_password`. Ohne TLS müsste der Client dafür den öffentlichen RSA-Schlüssel des Servers ungeprüft abrufen. Das verweigert `mysql2`, weil ein Angreifer im Netz so an das Passwort käme; daher stammte der frühere Fehler. Die Option `allowPublicKeyRetrieval` würde nur diese Schutzmaßnahme abschalten.
+MySQL 9 only supports `caching_sha2_password`. Without TLS, the client would have to fetch the server's public RSA key without verifying it. `mysql2` refuses to do so, because an attacker on the network could obtain the password that way; this was the source of the earlier error. The option `allowPublicKeyRetrieval` would merely turn off this protection.
 
-Stattdessen läuft die Verbindung immer über TLS. Im Docker-Setup erzeugt der einmalige Dienst `certs` eine eigene CA, die App prüft das Serverzertifikat dagegen, und MySQL lehnt unverschlüsselte Verbindungen ab. App und Session-Speicher teilen sich denselben Pool.
+Instead, the connection always uses TLS. In the Docker setup, the one-time `certs` service creates its own CA, the app verifies the server certificate against it, and MySQL refuses unencrypted connections. The app and the session store share the same pool.
 
-## Zusammenarbeit
+## Collaboration
 
-**Schreiben.** Jede Änderung ist eine Transaktion, die zuerst die Zeile der Liste sperrt, dann die Rechte prüft, ändert und `version` erhöht. Änderungen an einer Liste laufen damit nacheinander, und nach einem Rechteentzug kommt nichts mehr durch.
+**Writing.** Every change is a transaction that first locks the row of the list, then checks permissions, applies the change and increases `version`. Changes to a list therefore run one after another, and nothing gets through once access has been revoked.
 
-**Konflikte.** Der Client sendet nur geänderte Felder und deren vorherige Werte. Änderungen an verschiedenen Feldern werden zusammengeführt. Haben zwei Personen dasselbe Feld geändert, entscheidet die zweite, welche Fassung gilt. Beim Abhaken zählt die letzte Änderung.
+**Conflicts.** The client only sends changed fields and their previous values. Changes to different fields are merged. If two people changed the same field, the second one decides which version applies. For checking off items, the last change wins.
 
-**Live.** Server-Sent Events statt WebSockets: Es wird nur vom Server zum Browser gesendet, der Browser verbindet sich selbst neu, und eine zusätzliche Bibliothek entfällt. Ein Ereignis enthält nur Listen-ID und Version. Die Daten holt der Client über die API, sodass jede Auslieferung die normale Rechteprüfung durchläuft.
+**Live.** Server-Sent Events instead of WebSockets: data only flows from the server to the browser, the browser reconnects by itself, and no additional library is needed. An event contains only the list ID and version. The client fetches the data through the API, so every delivery passes the normal permission check.
 
-**Offline.** Angezeigt wird immer der letzte Serverstand plus die eigenen, noch nicht bestätigten Änderungen. Diese liegen in IndexedDB und werden der Reihe nach gesendet. Weil Einträge ihre ID vom Client bekommen, ist mehrfaches Senden harmlos. Lehnt der Server eine Änderung ab, erscheint ein Hinweis, und man entscheidet selbst. Läuft die Sitzung ab, warten die Änderungen auf die nächste Anmeldung desselben Benutzers.
+**Offline.** The app always shows the last state from the server plus your own changes that are not yet confirmed. These are kept in IndexedDB and sent in order. Because items get their ID from the client, sending them more than once is harmless. If the server refuses a change, a notice appears and you decide what to do. If the session expires, the changes wait until the same user signs in again.
 
-Listen anlegen, umbenennen und teilen erfordert eine Verbindung. Die Eingaben bleiben bei einem Fehler im Formular stehen.
+Creating, renaming and sharing lists requires a connection. If an error occurs, the input stays in the form.
 
-**Updates der Oberfläche.** Der Server berechnet aus allen Dateien in `public/` einen Hash als Version des Service Workers. Ändert sich eine Datei, lädt der Browser die neue Fassung vollständig und bietet sie zum Aktualisieren an.
+**Updating the user interface.** The server computes a hash of all files in `public/` as the version of the service worker. When a file changes, the browser downloads the complete new version and offers to update.
 
-## Listenarten
+## Types of lists
 
-| Art | Zugriff |
+| Type | Access |
 |---|---|
-| Privat | Nur der Eigentümer. Die erste Einladung macht daraus eine geteilte Liste. |
-| Geteilt | Eingeladene Personen, lesend oder schreibend |
-| Öffentlich | Zusätzlich jeder mit dem Link, lesend und schreibend auf Einträge |
+| Private | Only the owner. The first invitation turns it into a shared list. |
+| Shared | Invited people, with read or write permission |
+| Public | Additionally everybody with the link, who can read the list and edit its items |
 
-Name, Beschreibung, Rechte und Löschen bleiben beim Eigentümer und bei Admins. Eingeladene haben sofort Zugriff und können eine Liste selbst verlassen.
+Name, description, permissions and deletion are reserved for the owner and administrators. Invited people have access immediately and can leave a list themselves.
 
-In Listen erscheint der frei wählbare Anzeigename, der Benutzername dient nur zum Anmelden und Einladen. Anzeigenamen sind nicht eindeutig. Deshalb steht dort, wo jemand Rechte vergibt (Teilen-Dialog, Verwaltung), bei abweichendem Anzeigenamen zusätzlich der Benutzername.
+Lists show the freely chosen display name; the username is only used for signing in and inviting. Display names are not unique. Wherever somebody grants permissions (share dialog, administration), the username is therefore shown as well if it differs from the display name.
 
-## Verwaltung
+## Administration
 
-- Admin wird man nur über die Kommandozeile oder durch einen anderen Admin, nie durch die Registrierung. Sonst könnte auf einem frisch veröffentlichten Server eine fremde Person schneller sein.
-- Das Recht wird bei jeder Anfrage aus der Datenbank gelesen. Entzug und Sperre wirken sofort.
-- Listenzugriff entscheidet auch für Admins allein `access.js`. Fremde Listen erscheinen nur in der Verwaltung und sind beim Öffnen gekennzeichnet.
-- Niemand kann das eigene Konto sperren, löschen oder herabstufen. Kontoänderungen sperren alle Admin-Zeilen und prüfen danach das Recht erneut, sodass sich auch zwei Admins nicht gleichzeitig gegenseitig entfernen können.
-- Admins können private Listen lesen. Eine Verschlüsselung, die das verhindert, gibt es nicht.
+- Administrators are only appointed on the command line or by another administrator, never through registration. Otherwise a stranger could be faster on a newly published server.
+- The right is read from the database on every request. Revoking it and locking an account take effect immediately.
+- `access.js` alone decides about access to lists, for administrators as well. Lists of others only appear in the administration area and are marked as such when opened.
+- Nobody can lock, delete or demote their own account. Changes to accounts lock all administrator rows and then check the right again, so two administrators cannot remove each other at the same time either.
+- Administrators can read private lists. There is no encryption that would prevent this.
 
-## Sicherheit
+## Security
 
-| Risiko | Maßnahme |
+| Risk | Measure |
 |---|---|
-| Passwörter | Argon2id (64 MB, 3 Durchläufe), mindestens 10 Zeichen |
-| Brute Force | Limits je IP-Adresse, je Benutzer und je Kombination; gleiche Antwort und Dauer bei unbekanntem Benutzer |
-| SQL-Injection | Ausschließlich vorbereitete Anweisungen mit Parametern |
-| XSS | Texte werden nur als Textknoten eingefügt; Content Security Policy ohne Inline-Skripte und fremde Quellen |
-| CSRF | `SameSite=Lax`, eigener Header und Prüfung von `Sec-Fetch-Site` bzw. `Origin`. Bewusst ohne Token, das bei lange offline liegenden Änderungen ablaufen könnte. |
-| Freigabelinks | 256 Bit Zufall, jederzeit widerrufbar, nicht in Referrern und App-Protokollen |
-| Fremde Listen | Antwort 404, die Existenz bleibt verborgen |
-| Interne Fehler | Allgemeine Meldung an den Browser, Details nur im Protokoll |
-| Container | Ohne Root und zusätzliche Rechte, schreibgeschütztes Dateisystem; Datenbank ohne Internetzugang und offenen Port |
+| Passwords | Argon2id (64 MB, 3 passes), at least 10 characters |
+| Brute force | Limits per IP address, per user and per combination; same answer and duration for unknown users |
+| SQL injection | Only prepared statements with parameters |
+| XSS | Text is only inserted as text nodes; Content Security Policy without inline scripts and external sources |
+| CSRF | `SameSite=Lax`, a custom header and a check of `Sec-Fetch-Site` or `Origin`. Deliberately without a token, which could expire while changes wait offline for a long time. |
+| Share links | 256 bits of randomness, revocable at any time, not in referrers or app logs |
+| Lists of others | Answered with 404, their existence stays hidden |
+| Internal errors | General message to the browser, details only in the log |
+| Containers | Without root and additional privileges, read-only file system; database without internet access and open port |
 
-## Bekannte Grenzen
+## Known limitations
 
-- Es darf nur **eine** App-Instanz laufen. Live-Verteilung und Anfragelimits liegen im Arbeitsspeicher.
-- Ohne E-Mail-Adresse gibt es kein „Passwort vergessen“. Zurücksetzen können Admins oder die [Kommandozeile](INSTALLATION.md#7-betrieb).
-- Das CAPTCHA ist ein Bild ohne Audio-Alternative. Es hält einfache Bots ab, aber keine gezielte Texterkennung; dagegen wirken die Limits.
-- iOS kann Daten nicht installierter Webseiten nach sieben Tagen ohne Nutzung löschen. Für die App auf dem Home-Bildschirm gilt das nicht.
+- Only **one** instance of the app may run. Live distribution and rate limits are kept in memory.
+- Without email addresses there is no "forgot password". Passwords can be reset by administrators or on the [command line](INSTALLATION.md#7-operation).
+- The CAPTCHA is an image without an audio alternative. It keeps out simple bots, but not targeted text recognition; the limits protect against that.
+- iOS may delete the data of websites that are not installed after seven days without use. This does not apply to the app on the home screen.

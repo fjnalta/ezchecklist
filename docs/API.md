@@ -1,100 +1,100 @@
 # API
 
-JSON über HTTP unter `/api`. Die Anmeldung läuft über ein Session-Cookie, Freigabelinks brauchen keine.
+JSON over HTTP under `/api`. Signing in uses a session cookie; share links do not require signing in.
 
-**Schreibende Anfragen** (`POST`, `PATCH`, `DELETE`) benötigen `X-Requested-With: ezChecklist` und, falls sie einen Body haben, `Content-Type: application/json`. Unbekannte Felder werden abgelehnt.
+**Writing requests** (`POST`, `PATCH`, `DELETE`) need `X-Requested-With: ezChecklist` and, if they have a body, `Content-Type: application/json`. Unknown fields are refused.
 
-**Fehler** haben immer diese Form. `field` nennt bei Eingabefehlern das betroffene Feld:
+**Errors** always have this form. The messages are in German, as they are shown to the user. For invalid input, `field` names the affected field:
 
 ```json
 { "error": { "code": "INVALID_INPUT", "message": "Der Name darf nicht leer sein.", "field": "name" } }
 ```
 
-| Status | Bedeutung |
+| Status | Meaning |
 |---|---|
-| 400 | Ungültige Eingabe |
-| 401 | Nicht angemeldet oder falsche Zugangsdaten |
-| 403 | Fehlende Berechtigung oder CSRF-Prüfung fehlgeschlagen |
-| 404 | Nicht vorhanden. Gilt auch für Listen ohne Zugriff, damit ihre Existenz nicht verraten wird. |
-| 409 | Konflikt |
-| 413 | Anfrage größer als 32 KB |
-| 429 | Zu viele Anfragen |
-| 500 | Interner Fehler, Details nur im Server-Protokoll |
+| 400 | Invalid input |
+| 401 | Not signed in or wrong credentials |
+| 403 | Missing permission or failed CSRF check |
+| 404 | Does not exist. Also used for lists without access, so that their existence is not revealed. |
+| 409 | Conflict |
+| 413 | Request larger than 32 KB |
+| 429 | Too many requests |
+| 500 | Internal error, details only in the server log |
 
-## Konto
+## Account
 
-| Anfrage | Body | Antwort |
+| Request | Body | Response |
 |---|---|---|
-| `GET /api/session` | | `{ user, registrationEnabled }`, `user` ist `null` ohne Anmeldung, sonst `{ id, username, displayName, isAdmin }` |
+| `GET /api/session` | | `{ user, registrationEnabled }`, `user` is `null` when not signed in, otherwise `{ id, username, displayName, isAdmin }` |
 | `GET /api/captcha` | | `{ id, svg, expiresInSeconds }` |
 | `POST /api/auth/register` | `username`, `displayName?`, `password`, `captchaId`, `captchaAnswer` | 201 `{ user }` |
 | `POST /api/auth/login` | `username`, `password` | `{ user }` |
 | `POST /api/auth/logout` | | 204 |
 | `PATCH /api/auth/profile` | `displayName` | `{ user }` |
-| `POST /api/auth/password` | `currentPassword`, `newPassword` | 204, meldet andere Geräte ab |
+| `POST /api/auth/password` | `currentPassword`, `newPassword` | 204, signs out other devices |
 
-Angemeldet und eingeladen wird mit dem `username`. `displayName` ist der sichtbare Name (1 bis 50 Zeichen, nicht eindeutig); ohne Angabe gilt bei der Registrierung der `username`.
+Signing in and inviting use the `username`. `displayName` is the visible name (1 to 50 characters, not unique); if it is omitted during registration, the `username` is used.
 
-Fehlercodes: `CAPTCHA_WRONG` (derselbe Code darf erneut versucht werden), `CAPTCHA_EXPIRED` (neues Bild nötig), `USERNAME_TAKEN`, `REGISTRATION_DISABLED`, `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `WRONG_PASSWORD`.
+Error codes: `CAPTCHA_WRONG` (the same challenge may be tried again), `CAPTCHA_EXPIRED` (a new image is needed), `USERNAME_TAKEN`, `REGISTRATION_DISABLED`, `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `WRONG_PASSWORD`.
 
-## Listen
+## Lists
 
-| Anfrage | Wer | Body | Antwort |
+| Request | Who | Body | Response |
 |---|---|---|---|
-| `GET /api/lists` | angemeldet | | `{ lists }` mit `total` und `done` |
-| `POST /api/lists` | angemeldet | `name`, `description?`, `visibility?` | 201 `{ list }` |
-| `GET /api/lists/:id` | lesen | | `{ list }` mit `items` |
-| `PATCH /api/lists/:id` | Eigentümer | `name?`, `description?`, `visibility?`, `removeMembers?` | `{ list }` |
-| `DELETE /api/lists/:id` | Eigentümer | | 204 |
-| `POST /api/lists/:id/share-link` | Eigentümer | | `{ list }` mit neuem `shareToken`, der alte ist ungültig |
+| `GET /api/lists` | signed in | | `{ lists }` with `total` and `done` |
+| `POST /api/lists` | signed in | `name`, `description?`, `visibility?` | 201 `{ list }` |
+| `GET /api/lists/:id` | read | | `{ list }` with `items` |
+| `PATCH /api/lists/:id` | owner | `name?`, `description?`, `visibility?`, `removeMembers?` | `{ list }` |
+| `DELETE /api/lists/:id` | owner | | 204 |
+| `POST /api/lists/:id/share-link` | owner | | `{ list }` with a new `shareToken`, the old one becomes invalid |
 
-`role` ist `owner`, `admin`, `write`, `read` oder `link`. Admins dürfen auf allen Listen dasselbe wie der Eigentümer. `shareToken` sehen nur Eigentümer und Admins. `owner` ist der Anzeigename des Eigentümers und fehlt beim Zugriff über einen Freigabelink.
+`role` is `owner`, `admin`, `write`, `read` or `link`. Administrators may do the same as the owner on all lists. Only owners and administrators see `shareToken`. `owner` is the display name of the owner and is missing when the list is accessed through a share link.
 
-Der Wechsel auf `private` mit vorhandenen Mitgliedern ergibt 409 `HAS_MEMBERS`, bis `removeMembers: true` mitgeschickt wird.
+Switching to `private` while there are members results in 409 `HAS_MEMBERS` until `removeMembers: true` is sent along.
 
-## Mitglieder
+## Members
 
-| Anfrage | Wer | Body | Antwort |
+| Request | Who | Body | Response |
 |---|---|---|---|
-| `GET /api/lists/:id/members` | Eigentümer | | `{ members }` mit `id`, `username`, `displayName`, `role` |
-| `POST /api/lists/:id/members` | Eigentümer | `username`, `role` | 201 `{ members }` |
-| `PATCH /api/lists/:id/members/:userId` | Eigentümer | `role` | `{ members }` |
-| `DELETE /api/lists/:id/members/:userId` | Eigentümer oder die Person selbst | | 204 |
+| `GET /api/lists/:id/members` | owner | | `{ members }` with `id`, `username`, `displayName`, `role` |
+| `POST /api/lists/:id/members` | owner | `username`, `role` | 201 `{ members }` |
+| `PATCH /api/lists/:id/members/:userId` | owner | `role` | `{ members }` |
+| `DELETE /api/lists/:id/members/:userId` | owner or the member themselves | | 204 |
 
-## Einträge
+## Items
 
-| Anfrage | Body | Antwort |
+| Request | Body | Response |
 |---|---|---|
-| `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?` | 201, bei Wiederholung 200 `{ item, version }` |
+| `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?` | 201, or 200 when repeated, `{ item, version }` |
 | `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `expected?` | `{ item, version }` |
-| `DELETE /api/lists/:id/items/:itemId` | | `{ version }`, auch wenn der Eintrag schon fehlt |
+| `DELETE /api/lists/:id/items/:itemId` | | `{ version }`, even if the item is already gone |
 
-Alle drei brauchen Schreibrecht und dürfen gefahrlos wiederholt werden.
+All three require write permission and can be repeated safely.
 
-`expected` enthält die Werte vor der Bearbeitung, z. B. `{ "name": "Gouda", "expected": { "name": "Käse" } }`. Steht dort inzwischen etwas anderes, antwortet der Server mit 409 `ITEM_CONFLICT` und dem aktuellen Eintrag in `error.item`.
+`expected` contains the values before the edit, e.g. `{ "name": "Gouda", "expected": { "name": "Cheese" } }`. If the value has changed in the meantime, the server answers with 409 `ITEM_CONFLICT` and the current item in `error.item`.
 
-## Freigabelinks
+## Share links
 
-`GET /api/shared/:token` liefert die Liste. Unter `/api/shared/:token/items` gelten dieselben Anfragen wie bei Einträgen. Alles andere ist über den Link nicht erreichbar.
+`GET /api/shared/:token` returns the list. Under `/api/shared/:token/items`, the same requests are available as for items. Nothing else can be reached through the link.
 
-## Verwaltung
+## Administration
 
-Nur für Admins, alle anderen erhalten 403. Fremde Listen ändern Admins über `/api/lists/:id`.
+Only for administrators, everybody else receives 403. Administrators change lists of others through `/api/lists/:id`.
 
-| Anfrage | Body | Antwort |
+| Request | Body | Response |
 |---|---|---|
-| `GET /api/admin/users?search=&page=` | | `{ users, total, pageSize }` |
+| `GET /api/admin/users?search=&page=` | | `{ users, total, pageSize }`, searches username and display name |
 | `POST /api/admin/users` | `username` | 201 `{ user, password }` |
 | `PATCH /api/admin/users/:userId` | `isAdmin?`, `disabled?` | 204 |
 | `POST /api/admin/users/:userId/reset-password` | | `{ password }` |
-| `DELETE /api/admin/users/:userId` | | 204, löscht auch alle Listen des Kontos |
-| `GET /api/admin/lists?search=&page=` | | `{ lists, total, pageSize }`, sucht in Name und Eigentümer; `owner` ist der Anzeigename, `ownerUsername` der Benutzername |
+| `DELETE /api/admin/users/:userId` | | 204, also deletes all lists of the account |
+| `GET /api/admin/lists?search=&page=` | | `{ lists, total, pageSize }`, searches name and owner; `owner` is the display name, `ownerUsername` the username |
 
-Änderungen am eigenen Konto ergeben 400 `IS_SELF`.
+Changes to your own account result in 400 `IS_SELF`.
 
-## Live-Aktualisierung
+## Live updates
 
-`GET /api/events` (angemeldet) oder `GET /api/events?share=<token>` liefert Server-Sent Events:
+`GET /api/events` (signed in) or `GET /api/events?share=<token>` delivers Server-Sent Events:
 
 ```
 event: ready
@@ -104,10 +104,10 @@ event: list
 data: {"id":"90efe11c-…","version":7}
 ```
 
-`list` meldet nur, dass sich etwas geändert hat, den Inhalt lädt der Client über die API. `version: null` bedeutet, dass die Liste gelöscht wurde. Admins erhalten für Listen, an denen sie nicht beteiligt sind, stattdessen das Ereignis `foreign-list` mit demselben Inhalt.
+`list` only reports that something has changed; the client fetches the content through the API. `version: null` means that the list no longer exists. For lists they are not part of, administrators receive the event `foreign-list` with the same content instead.
 
-`names` (ohne Inhalt) bedeutet, dass sich ein Anzeigename geändert hat. Es geht an die eigenen Geräte, an alle Mitglieder der eigenen Listen und an Admins.
+`names` (without content) means that a display name has changed. It is sent to the person's own devices, to all members of their lists and to administrators.
 
-## Zustand
+## Health
 
-`GET /healthz` antwortet mit 200 `{"status":"ok"}` oder mit 503, wenn die Datenbank nicht erreichbar ist.
+`GET /healthz` answers with 200 `{"status":"ok"}`, or with 503 if the database cannot be reached.

@@ -1,14 +1,14 @@
 # Installation
 
-## 1. Voraussetzungen
+## 1. Requirements
 
-- Linux-Server mit 64-Bit-Prozessor (x86_64 oder ARM64, z. B. Raspberry Pi 4/5) und etwa 1 GB freiem Arbeitsspeicher
-- [Docker Engine](https://docs.docker.com/engine/install/) mit Compose-Plugin (`docker compose version`)
-- Für iPhone-App und Offline-Betrieb: eine Domain und HTTPS
+- Linux server with a 64-bit processor (x86_64 or ARM64, e.g. Raspberry Pi 4/5) and about 1 GB of free memory
+- [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin (`docker compose version`)
+- For the iPhone app and offline use: a domain and HTTPS
 
-Dein Benutzer muss Docker verwenden dürfen: `sudo usermod -aG docker $USER`, danach neu anmelden. Achtung: Die Gruppe `docker` hat praktisch Root-Rechte. Alternativ stellst du den Befehlen `sudo` voran.
+Your user must be allowed to use Docker: `sudo usermod -aG docker $USER`, then sign in again. Note that the `docker` group effectively has root privileges. Alternatively, prefix the commands with `sudo`.
 
-## 2. Herunterladen und einrichten
+## 2. Download and set up
 
 ```sh
 git clone https://github.com/fjnalta/ezchecklist.git
@@ -16,32 +16,32 @@ cd ezchecklist
 ./scripts/setup.sh
 ```
 
-`setup.sh` legt die Datei `.env` mit zufälligen Zugangsdaten an. Eine vorhandene `.env` bleibt unverändert.
+`setup.sh` creates the file `.env` with random credentials. An existing `.env` is left unchanged.
 
-> **Die Datenbank-Passwörter in `.env` nach dem ersten Start nicht mehr ändern.** MySQL übernimmt sie nur beim allerersten Start ([Passwort nachträglich ändern](CONFIGURATION.md#datenbank)).
+> **Do not change the database passwords in `.env` after the first start.** MySQL only applies them on the very first start ([changing the password later](CONFIGURATION.md#database)).
 
-## 3. Starten
+## 3. Start
 
 ```sh
 docker compose up -d --build
 docker compose ps
 ```
 
-Beim ersten Start werden Zertifikate, Datenbank und Tabellen angelegt, das dauert bis zu einer Minute. Wenn `app` und `db` als `healthy` angezeigt werden, öffne `http://<server>:3000` und registriere dein Konto. Mache es anschließend zum Admin:
+The first start creates certificates, database and tables, which takes up to a minute. Once `app` and `db` are shown as `healthy`, open `http://<server>:3000` and register your account. Then make it an administrator:
 
 ```sh
-docker compose exec app node src/cli/set-admin.js <benutzername>
+docker compose exec app node src/cli/set-admin.js <username>
 ```
 
-Nach dem Neuladen der Seite erscheint oben „Verwaltung“ (auf dem Handy ein Schild-Symbol).
+After reloading the page, "Verwaltung" (administration) appears at the top, on phones as a shield icon.
 
-Soll sich danach niemand mehr selbst registrieren: `REGISTRATION_ENABLED=false` in `.env`, dann `docker compose up -d`. Admins können in der Verwaltung weiterhin Konten anlegen.
+If nobody else should be able to register after that, set `REGISTRATION_ENABLED=false` in `.env` and run `docker compose up -d`. Administrators can still create accounts in the administration area.
 
-## 4. HTTPS einrichten
+## 4. Set up HTTPS
 
-Browser erlauben Service Worker, und damit App-Installation und Offline-Betrieb, nur über HTTPS. Die App selbst spricht HTTP, das Zertifikat übernimmt ein Reverse Proxy.
+Browsers only allow service workers, and therefore app installation and offline use, over HTTPS. The app itself speaks HTTP; a reverse proxy takes care of the certificate.
 
-1. DNS: `checklist.ezlife.eu` auf deinen Anschluss zeigen lassen, im Router die Ports 80 und 443 an den Server weiterleiten.
+1. DNS: point `checklist.ezlife.eu` to your internet connection and forward ports 80 and 443 to the server in your router.
 2. In `.env`:
 
    ```ini
@@ -50,10 +50,10 @@ Browser erlauben Service Worker, und damit App-Installation und Offline-Betrieb,
    APP_BIND=127.0.0.1
    ```
 
-   `APP_BIND=127.0.0.1` gilt, wenn der Proxy auf demselben Rechner läuft. Danach `docker compose up -d`.
-3. Proxy einrichten.
+   `APP_BIND=127.0.0.1` applies if the proxy runs on the same machine. Then run `docker compose up -d`.
+3. Set up the proxy.
 
-**nginx** (Zertifikat z. B. mit `certbot certonly --nginx -d checklist.ezlife.eu`):
+**nginx** (certificate e.g. with `certbot certonly --nginx -d checklist.ezlife.eu`):
 
 ```sh
 sudo cp docker/nginx.proxy.example.conf /etc/nginx/ezchecklist-proxy.conf
@@ -61,9 +61,9 @@ sudo cp docker/nginx.example.conf /etc/nginx/conf.d/ezchecklist.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-`http2 on;` setzt nginx 1.25.1 voraus. Bei älteren Versionen stattdessen `listen 443 ssl http2;` schreiben.
+`http2 on;` requires nginx 1.25.1. For older versions, write `listen 443 ssl http2;` instead.
 
-**Caddy** (kümmert sich selbst um das Zertifikat):
+**Caddy** (obtains the certificate by itself):
 
 ```
 checklist.ezlife.eu {
@@ -71,19 +71,19 @@ checklist.ezlife.eu {
 }
 ```
 
-Andere Proxys müssen `X-Forwarded-For` und `X-Forwarded-Proto` setzen und dürfen `text/event-stream` nicht puffern.
+Other proxies must set `X-Forwarded-For` and `X-Forwarded-Proto` and must not buffer `text/event-stream`.
 
-## 5. Auf dem iPhone installieren
+## 5. Install on an iPhone
 
-1. Seite in **Safari** öffnen
-2. Teilen-Symbol, dann „Zum Home-Bildschirm“ und „Hinzufügen“
-3. App vom Home-Bildschirm öffnen und einmal anmelden
+1. Open the page in **Safari**
+2. Tap the share icon, then "Add to Home Screen" and "Add"
+3. Open the app from the home screen and sign in once
 
-iOS trennt die Daten der App von Safari, deshalb ist diese eine Anmeldung nötig. Danach bleibt man angemeldet.
+iOS keeps the data of the app separate from Safari, which is why this one sign-in is needed. After that you stay signed in.
 
-Freigabelinks öffnet iOS immer im Browser, nicht in der installierten App.
+iOS always opens share links in the browser, not in the installed app.
 
-## 6. Aktualisieren
+## 6. Update
 
 ```sh
 ./scripts/backup.sh
@@ -91,47 +91,49 @@ git pull
 docker compose up -d --build
 ```
 
-Datenbankänderungen spielt die App beim Start selbst ein, vorhandene Daten bleiben erhalten. Geöffnete Apps bieten die neue Version zum Aktualisieren an.
+The app applies database changes by itself on startup, existing data is kept. Apps that are currently open offer to update to the new version.
 
-Innerhalb von MySQL 9.7 bringt `docker compose pull db certs` vor dem `up` die neuesten Fehlerkorrekturen. Ein Wechsel auf eine andere MySQL-Hauptversion lässt sich nicht zurücknehmen, vorher unbedingt sichern.
+Within MySQL 9.7, running `docker compose pull db certs` before `up` fetches the latest bug fixes. Switching to a different major version of MySQL cannot be undone, so always create a backup first.
 
-## 7. Betrieb
+## 7. Operation
 
-| Aufgabe | Befehl |
+| Task | Command |
 |---|---|
-| Protokoll ansehen | `docker compose logs -f app` |
-| Neu starten | `docker compose restart app` |
-| Stoppen, Daten bleiben | `docker compose down` |
-| Admin-Rechte vergeben | `docker compose exec app node src/cli/set-admin.js <benutzername>` |
-| Admin-Rechte entziehen | `docker compose exec app node src/cli/set-admin.js <benutzername> --revoke` |
-| Passwort zurücksetzen | `docker compose exec app node src/cli/reset-password.js <benutzername>` |
-| Backup | `./scripts/backup.sh` ([Details](BACKUP.md)) |
+| View the log | `docker compose logs -f app` |
+| Restart | `docker compose restart app` |
+| Stop, keeping the data | `docker compose down` |
+| Grant administrator rights | `docker compose exec app node src/cli/set-admin.js <username>` |
+| Revoke administrator rights | `docker compose exec app node src/cli/set-admin.js <username> --revoke` |
+| Reset a password | `docker compose exec app node src/cli/reset-password.js <username>` |
+| Backup | `./scripts/backup.sh` ([details](BACKUP.md)) |
 
-> `docker compose down -v` löscht die Datenbank **endgültig**.
+> `docker compose down -v` deletes the database **permanently**.
 
-## 8. Verwaltung für Admins
+## 8. Administration
 
-| Bereich | Möglichkeiten |
+| Area | What administrators can do |
 |---|---|
-| Benutzer | Suchen, anlegen, sperren und entsperren, Passwort zurücksetzen, Admin-Rechte vergeben und entziehen, löschen |
-| Listen | Alle Listen suchen, öffnen, bearbeiten, teilen und löschen, auch private |
+| "Benutzer" (users) | Search, create, lock and unlock, reset the password, grant and revoke administrator rights, delete |
+| "Listen" (lists) | Search, open, edit, share and delete all lists, including private ones |
 
-- **Sperren** meldet alle Geräte ab und verhindert die Anmeldung. Die Listen bleiben erhalten, auch für Eingeladene und über Freigabelinks.
-- **Löschen** entfernt das Konto und alle eigenen Listen endgültig, auch für alle, mit denen sie geteilt sind.
-- **Neue Passwörter** erzeugt der Server zufällig und zeigt sie genau einmal an.
-- Das eigene Konto lässt sich hier nicht ändern. So bleibt immer mindestens ein Admin übrig.
-- Änderungen an Konten stehen im Protokoll: `docker compose logs app | grep Verwaltung`
+- **Locking** signs out all devices and prevents signing in. The lists remain, also for invited people and through share links.
+- **Deleting** permanently removes the account and all of its own lists, also for everybody they are shared with.
+- **New passwords** are generated randomly by the server and shown exactly once.
+- Your own account cannot be changed here. This way at least one administrator always remains.
+- Changes to accounts are logged: `docker compose logs app | grep Verwaltung`
 
-> Admins können private Listen lesen. Weise andere Benutzer darauf hin.
+> Administrators can read private lists. Make sure other users know this.
 
-## Fehlersuche
+## Troubleshooting
 
-| Problem | Ursache und Lösung |
+Messages appear in German in the app and in the log.
+
+| Problem | Cause and solution |
 |---|---|
-| `Bitte zuerst ./scripts/setup.sh ausfuehren` | `.env` fehlt oder ist unvollständig. |
-| App startet nicht, `ER_ACCESS_DENIED_ERROR` im Protokoll | `DB_PASSWORD` wurde nach dem ersten Start geändert ([Lösung](CONFIGURATION.md#datenbank)). |
-| „Die Anfrage wurde aus Sicherheitsgründen abgelehnt“ | `APP_URL` stimmt nicht mit der Adresse im Browser überein. |
-| Protokoll meldet, dass `TRUST_PROXY` fehlt | Hinter einem Proxy `TRUST_PROXY=1` setzen, sonst teilen sich alle ein Anfragelimit. |
-| Abgemeldet nach Wechsel von `http://` zu `https://` | Beabsichtigt, beide haben getrennte Cookies. Einmal neu anmelden. |
-| „Zum Home-Bildschirm“ öffnet nur ein Lesezeichen, kein Offline-Betrieb | Seite wird über `http://` aufgerufen. HTTPS einrichten. |
-| Änderungen anderer kommen verspätet | Der Proxy puffert, siehe Abschnitt 4. |
+| `Bitte zuerst ./scripts/setup.sh ausfuehren` (run `setup.sh` first) | `.env` is missing or incomplete. |
+| App does not start, `ER_ACCESS_DENIED_ERROR` in the log | `DB_PASSWORD` was changed after the first start ([solution](CONFIGURATION.md#database)). |
+| "Die Anfrage wurde aus Sicherheitsgründen abgelehnt" (request refused for security reasons) | `APP_URL` does not match the address in the browser. |
+| The log reports that `TRUST_PROXY` is missing | Set `TRUST_PROXY=1` behind a proxy, otherwise all users share one rate limit. |
+| Signed out after switching from `http://` to `https://` | Intended, both have separate cookies. Sign in once more. |
+| "Add to Home Screen" only opens a bookmark, no offline use | The page is opened over `http://`. Set up HTTPS. |
+| Changes by others arrive late | The proxy is buffering, see section 4. |

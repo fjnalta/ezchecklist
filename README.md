@@ -2,69 +2,69 @@
 
 # ezChecklist
 
-Checklisten und Einkaufslisten gemeinsam führen, live auf allen Geräten. Selbst gehostet, installierbar als App auf iPhone, Android und Desktop.
+Shared checklists and shopping lists, live on all devices. Self-hosted and installable as an app on iPhone, Android and desktop. The user interface is in German.
 
-- **Listen** privat führen, mit einzelnen Personen teilen (lesen oder bearbeiten) oder per Link für alle öffnen
-- **Live**: Änderungen erscheinen sofort bei allen anderen
-- **Offline**: Die App startet ohne Netz; Änderungen werden gespeichert und später übertragen. Konflikte werden angezeigt statt überschrieben
-- **Verwaltung** für Admins: Konten anlegen, sperren und löschen, Passwörter zurücksetzen, alle Listen bearbeiten
-- **Angemeldet bleiben**, auch nach einem Neustart von Browser oder Server
-- Heller und dunkler Modus im Design der ezlife-Familie
+- **Lists** can be private, shared with individual people (read or edit) or open to everybody with a link
+- **Live**: changes show up immediately for everybody else
+- **Offline**: the app starts without a network; changes are stored and sent later. Conflicts are shown instead of overwritten
+- **Administration**: create, lock and delete accounts, reset passwords, edit all lists
+- **Stay signed in**, even after restarting the browser or the server
+- Light and dark mode in the design of the ezlife family
 
-Node.js, Express, MySQL 9.7 und HTML/CSS/JavaScript ohne Framework oder Build-Schritt.
+Node.js, Express, MySQL 9.7 and HTML/CSS/JavaScript without a framework or build step.
 
-## Schnellstart
+## Quick start
 
-Voraussetzung: Docker mit Compose-Plugin.
+Requirement: Docker with the Compose plugin.
 
 ```sh
 git clone https://github.com/fjnalta/ezchecklist.git
 cd ezchecklist
-./scripts/setup.sh              # legt .env mit zufälligen Zugangsdaten an
+./scripts/setup.sh              # creates .env with random credentials
 docker compose up -d --build
 ```
 
-Danach läuft ezChecklist auf `http://<server>:3000`. Registriere dein Konto und mache es zum Admin:
+ezChecklist now runs at `http://<server>:3000`. Register your account and make it an administrator:
 
 ```sh
-docker compose exec app node src/cli/set-admin.js <benutzername>
+docker compose exec app node src/cli/set-admin.js <username>
 ```
 
-> Installation auf dem Home-Bildschirm und Offline-Betrieb erlauben Browser nur über **HTTPS**. Die Einrichtung mit Reverse Proxy steht in der [Installationsanleitung](docs/INSTALLATION.md#4-https-einrichten).
+> Browsers only allow installation on the home screen and offline use over **HTTPS**. The [installation guide](docs/INSTALLATION.md#4-set-up-https) describes the setup with a reverse proxy.
 
-## Dokumentation
+## Documentation
 
-| Dokument | Inhalt |
+| Document | Contents |
 |---|---|
-| [INSTALLATION](docs/INSTALLATION.md) | Installation, HTTPS, iPhone, Updates, Fehlersuche |
-| [CONFIGURATION](docs/CONFIGURATION.md) | Alle Umgebungsvariablen |
-| [BACKUP](docs/BACKUP.md) | Sicherung und Wiederherstellung |
-| [ARCHITECTURE](docs/ARCHITECTURE.md) | Aufbau, Entscheidungen, Sicherheitskonzept |
-| [DATABASE](docs/DATABASE.md) | Tabellen und Migrationen |
-| [API](docs/API.md) | HTTP-Schnittstelle |
-| [CHANGELOG](CHANGELOG.md) | Änderungen je Version |
+| [INSTALLATION](docs/INSTALLATION.md) | Installation, HTTPS, iPhone, updates, troubleshooting |
+| [CONFIGURATION](docs/CONFIGURATION.md) | All environment variables |
+| [BACKUP](docs/BACKUP.md) | Backup and restore |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Structure, decisions, security concept |
+| [DATABASE](docs/DATABASE.md) | Tables and migrations |
+| [API](docs/API.md) | HTTP interface |
+| [CHANGELOG](CHANGELOG.md) | Changes per version |
 
-## Entwicklung
+## Development
 
-Benötigt Node.js ab Version 24 und Docker für die Datenbank.
+Requires Node.js 24 or later, and Docker for the database.
 
 ```sh
 npm ci --ignore-scripts
-./scripts/test-db.sh            # Wegwerf-MySQL auf Port 33306
-npm test                        # API, Datenbank, Client-Logik, PWA
-npm run test:e2e                # echter Browser (Chromium)
-./test/docker-smoke.sh          # Installation, Update, Absturz, Backup in Docker
+./scripts/test-db.sh            # disposable MySQL on port 33306
+npm test                        # API, database, client logic, PWA
+npm run test:e2e                # real browser (Chromium)
+./test/docker-smoke.sh          # installation, update, crash, backup in Docker
 ```
 
-App lokal gegen die Testdatenbank starten:
+Run the app locally against the test database:
 
 ```sh
-SESSION_SECRET=nur-fuer-die-entwicklung-1234567890 DB_PORT=33306 DB_USER=ezc \
+SESSION_SECRET=for-development-only-1234567890-abc DB_PORT=33306 DB_USER=ezc \
 DB_PASSWORD=testpw DB_NAME=ezchecklist_test DB_SSL=local npm start
 ```
 
-Die Tests leeren die Datenbank, deren Name `test` enthalten muss. Ein anderer Browser lässt sich mit `CHROMIUM_PATH` wählen. Bei jedem Push führt GitHub Actions alle Tests aus.
+The tests empty the database, whose name must contain `test`. `CHROMIUM_PATH` selects a different browser. GitHub Actions runs all tests on every push.
 
-## Lizenz
+## License
 
-[MIT](LICENSE). Die Schrift Nunito steht unter der [SIL Open Font License](public/fonts/LICENSE.txt).
+[MIT](LICENSE). The Nunito font is licensed under the [SIL Open Font License](public/fonts/LICENSE.txt).

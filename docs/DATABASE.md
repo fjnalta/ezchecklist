@@ -1,66 +1,66 @@
-# Datenbank
+# Database
 
-MySQL 9.7 LTS, InnoDB, `utf8mb4`. Alle Zeiten sind UTC. Das Schema steht in [src/migrations](../src/migrations).
+MySQL 9.7 LTS, InnoDB, `utf8mb4`. All times are UTC. The schema is in [src/migrations](../src/migrations).
 
 ```mermaid
 erDiagram
-    users ||--o{ lists : besitzt
-    users ||--o{ list_permissions : erhält
-    users ||--o{ sessions : hat
-    lists ||--o{ list_items : enthält
-    lists ||--o{ list_permissions : gewährt
+    users ||--o{ lists : owns
+    users ||--o{ list_permissions : receives
+    users ||--o{ sessions : has
+    lists ||--o{ list_items : contains
+    lists ||--o{ list_permissions : grants
 ```
 
-IDs sind zufällige UUIDs. IDs von Einträgen vergibt der Client, damit Einträge offline entstehen und gefahrlos mehrfach gesendet werden können.
+IDs are random UUIDs. The client assigns the IDs of items, so that items can be created offline and safely sent more than once.
 
-## Tabellen
+## Tables
 
-**users**: `id`, `username` (eindeutig, ohne Unterscheidung von Groß- und Kleinschreibung; für Anmeldung und Einladung), `display_name` (sichtbarer Name, nicht eindeutig, Standardwert ist `username`), `password_hash` (Argon2id), `created_at`, `is_admin`, `disabled` (gesperrt)
+**users**: `id`, `username` (unique, case-insensitive; for signing in and inviting), `display_name` (visible name, not unique, defaults to `username`), `password_hash` (Argon2id), `created_at`, `is_admin`, `disabled` (locked)
 
 **lists**
 
-| Spalte | Bedeutung |
+| Column | Meaning |
 |---|---|
 | `id` | UUID |
-| `owner_id` | Ersteller und Eigentümer |
-| `name`, `description` | Beschreibung optional |
-| `visibility` | `private`, `shared` oder `public` |
-| `share_token` | Geheimer Teil des Freigabelinks. Eine CHECK-Bedingung stellt sicher, dass genau die öffentlichen Listen einen haben. |
-| `version` | Steigt mit jeder Änderung an Liste, Einträgen oder Rechten |
+| `owner_id` | Creator and owner |
+| `name`, `description` | The description is optional |
+| `visibility` | `private`, `shared` or `public` |
+| `share_token` | Secret part of the share link. A CHECK constraint ensures that public lists, and only those, have one. |
+| `version` | Increases with every change to the list, its items or its permissions |
 | `created_at`, `updated_at` | |
 
-**list_items**: `id`, `list_id`, `name`, `quantity` (optional, freier Text wie „2 kg“), `done`, `created_at`, `updated_at`
+**list_items**: `id`, `list_id`, `name`, `quantity` (optional, free text such as "2 kg"), `done`, `created_at`, `updated_at`
 
-**list_permissions**: `list_id` und `user_id` (gemeinsamer Primärschlüssel), `role` (`read` oder `write`), `created_at`
+**list_permissions**: `list_id` and `user_id` (composite primary key), `role` (`read` or `write`), `created_at`
 
-**sessions**: `id_hash` (SHA-256 der Session-ID), `user_id`, `data`, `created_at`, `expires_at`
+**sessions**: `id_hash` (SHA-256 of the session ID), `user_id`, `data`, `created_at`, `expires_at`
 
 **captchas**: `id`, `answer_hash`, `attempts`, `expires_at`
 
 **schema_migrations**: `name`, `applied_at`
 
-Wird ein Benutzer oder eine Liste gelöscht, entfernt MySQL alle abhängigen Zeilen über Fremdschlüssel mit `ON DELETE CASCADE`. Abgelaufene Sitzungen und CAPTCHAs löscht die App alle 15 Minuten.
+When a user or a list is deleted, MySQL removes all dependent rows through foreign keys with `ON DELETE CASCADE`. The app deletes expired sessions and CAPTCHAs every 15 minutes.
 
-## Indizes
+## Indexes
 
-| Index | Zweck |
+| Index | Purpose |
 |---|---|
-| `uq_users_username` | Anmeldung, Einladung |
-| `uq_lists_share_token` | Zugriff über Freigabelink |
-| `ix_users_admin` | Prüfung, dass ein Admin übrig bleibt |
-| `ix_lists_owner` | Übersicht eigener Listen |
-| `ix_items_list` | Einträge einer Liste in Reihenfolge |
-| `ix_permissions_user` | Mit mir geteilte Listen |
-| `ix_sessions_user`, `ix_sessions_expires`, `ix_captchas_expires` | Abmelden aller Geräte, Aufräumen |
+| `uq_users_username` | Signing in, inviting |
+| `uq_lists_share_token` | Access through a share link |
+| `ix_users_admin` | Check that an administrator remains |
+| `ix_lists_owner` | Overview of own lists |
+| `ix_items_list` | Items of a list in order |
+| `ix_permissions_user` | Lists shared with me |
+| `ix_sessions_user`, `ix_sessions_expires`, `ix_captchas_expires` | Signing out all devices, cleaning up |
 
-## Migrationen
+## Migrations
 
-Beim Start führt die App alle Dateien aus `src/migrations` aus, die noch nicht in `schema_migrations` stehen, sortiert nach Namen. Ein Lock verhindert, dass zwei Instanzen gleichzeitig migrieren.
+On startup, the app runs all files from `src/migrations` that are not yet listed in `schema_migrations`, sorted by name. A lock prevents two instances from migrating at the same time.
 
-Neue Änderung:
+To make a change:
 
-1. Datei mit der nächsten Nummer anlegen, z. B. `004_item_category.sql`.
-2. Nur ergänzen (`ADD COLUMN ... NULL`, `CREATE TABLE`), keine Daten löschen.
-3. Ausgelieferte Dateien nie mehr ändern.
+1. Create a file with the next number, e.g. `004_item_category.sql`.
+2. Only add things (`ADD COLUMN ... NULL`, `CREATE TABLE`), never delete data.
+3. Never change files that have been released.
 
-MySQL kann DDL-Befehle nicht zurückrollen. Bricht eine Migration in der Mitte ab, startet die App nicht, und das vorherige Backup muss eingespielt werden. Deshalb: ein Schritt je Datei und vor Updates sichern.
+MySQL cannot roll back DDL statements. If a migration fails halfway, the app does not start and the previous backup has to be restored. Therefore: one step per file, and back up before updating.

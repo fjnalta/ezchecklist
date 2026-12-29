@@ -1,37 +1,43 @@
 # Changelog
 
-Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+
+- The documentation is now in English
 
 ## [1.2.0] - 2026-12-29
 
-### Neu
+### Added
 
-- Anzeigename: Er erscheint in den Listen statt des Benutzernamens und lässt sich in den Einstellungen ändern oder bei der Registrierung angeben. Anmeldung und Einladung laufen weiter über den Benutzernamen
-- Migration `003_display_name.sql` ergänzt eine Spalte in `users`, bestehende Konten erhalten ihren Benutzernamen als Anzeigenamen
+- Display name: shown in lists instead of the username. It can be changed in the settings or chosen during registration. Signing in and inviting still use the username
+- Migration `003_display_name.sql` adds a column to `users`; existing accounts get their username as display name
 
 ## [1.1.0] - 2026-12-29
 
-### Neu
+### Added
 
-- Admin-Rechte, vergeben über `src/cli/set-admin.js` oder durch andere Admins
-- Bereich „Verwaltung“: Konten suchen, anlegen, sperren, löschen, Passwort zurücksetzen; alle Listen suchen, bearbeiten und löschen
-- Gesperrte Konten verlieren sofort den Zugriff
-- Migration `002_admin.sql` ergänzt zwei Spalten in `users`, vorhandene Daten bleiben unverändert
+- Administrator rights, granted with `src/cli/set-admin.js` or by other administrators
+- Administration area: search, create, lock and delete accounts, reset passwords; search, edit and delete all lists
+- Locked accounts lose access immediately
+- Migration `002_admin.sql` adds two columns to `users`; existing data stays unchanged
 
 ## [1.0.0] - 2026-12-29
 
-Erste Version, neu entwickelt.
+First version, written from scratch.
 
-### Neu
+### Added
 
-- Registrierung mit CAPTCHA, Anmeldung, dauerhafte Sitzungen, Passwort ändern
-- Private, geteilte und öffentliche Listen, Lese- und Schreibrechte, Freigabelinks
-- Einträge mit Menge, Abhaken, Bearbeiten, Löschen mit Rückgängig
-- Live-Aktualisierung über Server-Sent Events
-- Installierbare PWA mit Offline-Betrieb und Konfliktauflösung
-- Docker-Setup mit MySQL 9.7, Migrationen, Backup- und Restore-Skripte
+- Registration with CAPTCHA, sign-in, persistent sessions, changing the password
+- Private, shared and public lists, read and write permissions, share links
+- Items with quantity, checking off, editing, deleting with undo
+- Live updates via Server-Sent Events
+- Installable PWA with offline use and conflict resolution
+- Docker setup with MySQL 9.7, migrations, backup and restore scripts
 
-### Behoben (gegenüber der früheren Anwendung)
+### Fixed (compared to the previous application)
 
-- „CAPTCHA ist falsch oder abgelaufen“ trotz richtiger Eingabe: Die Lösung liegt nicht mehr in der Session, siehe [ARCHITECTURE](docs/ARCHITECTURE.md#captcha)
-- `caching_sha2_password`/RSA-Public-Key-Fehler: Die Datenbankverbindung läuft immer über TLS, siehe [ARCHITECTURE](docs/ARCHITECTURE.md#datenbankverbindung)
+- "CAPTCHA is wrong or expired" despite correct input: the solution is no longer stored in the session, see [ARCHITECTURE](docs/ARCHITECTURE.md#captcha)
+- `caching_sha2_password`/RSA public key error: the database connection always uses TLS, see [ARCHITECTURE](docs/ARCHITECTURE.md#database-connection)
