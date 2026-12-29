@@ -5,6 +5,7 @@
 Shared checklists and shopping lists, live on all devices. Self-hosted and installable as an app on iPhone, Android and desktop. The user interface is in German.
 
 - **Lists** can be private, shared with individual people (read or edit) or open to everybody with a link
+- **Groups** structure the items; both can be put in any order, items by dragging them
 - **Live**: changes show up immediately for everybody else
 - **Offline**: the app starts without a network; changes are stored and sent later. Conflicts are shown instead of overwritten
 - **Administration**: create, lock and delete accounts, reset passwords, edit all lists

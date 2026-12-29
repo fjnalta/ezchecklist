@@ -49,6 +49,7 @@ function optionalText(value, opts) {
 
 const listName = (v) => requiredText(v, { field: 'name', label: 'Der Name', max: 100 });
 const listDescription = (v) => optionalText(v, { field: 'description', label: 'Die Beschreibung', max: 1000, multiline: true });
+const groupName = (v) => requiredText(v, { field: 'name', label: 'Der Name', max: 60 });
 const itemName = (v) => requiredText(v, { field: 'name', label: 'Die Bezeichnung', max: 200 });
 const itemQuantity = (v) => optionalText(v, { field: 'quantity', label: 'Die Menge', max: 50 });
 
@@ -105,6 +106,19 @@ function uuid(value, field) {
     return value;
 }
 
+/** Items are sorted by this number. Clients choose one between the two neighbours. */
+function position(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e15) {
+        throw badRequest('INVALID_INPUT', 'Ungültige Position.', { field: 'position' });
+    }
+    return value;
+}
+
+function uuids(value, field, max) {
+    if (!Array.isArray(value) || value.length > max) throw badRequest('INVALID_INPUT', 'Ungültige Auswahl.', { field });
+    return value.map((id) => uuid(id, field));
+}
+
 /** Optional search text and page number from the query string */
 function search(value) {
     return text(value ?? '', { field: 'search', label: 'Die Suche', max: 100 });
@@ -120,5 +134,5 @@ const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 const isToken = (v) => typeof v === 'string' && TOKEN.test(v);
 
 module.exports = {
-    body, listName, listDescription, itemName, itemQuantity, username, displayName, newPassword, oneOf, boolean, uuid, search, page, isUuid, isToken,
+    body, listName, listDescription, groupName, itemName, itemQuantity, username, displayName, newPassword, oneOf, boolean, uuid, uuids, position, search, page, isUuid, isToken,
 };

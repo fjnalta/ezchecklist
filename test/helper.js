@@ -28,7 +28,7 @@ async function resetDatabase(options = {}) {
     const { db } = loadConfig(env);
     const conn = await mysql.createConnection({ ...connectionOptions(db), multipleStatements: true });
     await conn.query(`SET FOREIGN_KEY_CHECKS = 0;
-        DROP TABLE IF EXISTS list_permissions, list_items, lists, sessions, captchas, users, schema_migrations;
+        DROP TABLE IF EXISTS list_permissions, list_items, list_groups, lists, sessions, captchas, users, schema_migrations;
         SET FOREIGN_KEY_CHECKS = 1;`);
     await conn.end();
     await migrate(db, { log: silent, ...options });

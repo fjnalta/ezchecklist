@@ -8,6 +8,8 @@ erDiagram
     users ||--o{ list_permissions : receives
     users ||--o{ sessions : has
     lists ||--o{ list_items : contains
+    lists ||--o{ list_groups : "is structured by"
+    list_groups |o--o{ list_items : groups
     lists ||--o{ list_permissions : grants
 ```
 
@@ -29,7 +31,9 @@ IDs are random UUIDs. The client assigns the IDs of items, so that items can be 
 | `version` | Increases with every change to the list, its items or its permissions |
 | `created_at`, `updated_at` | |
 
-**list_items**: `id`, `list_id`, `name`, `quantity` (optional, free text such as "2 kg"), `done`, `created_at`, `updated_at`
+**list_groups**: `id`, `list_id`, `name`, `position`
+
+**list_items**: `id`, `list_id`, `group_id` (`NULL` without a group), `position` (order within the group, see [ARCHITECTURE](ARCHITECTURE.md#collaboration)), `name`, `quantity` (optional, free text such as "2 kg"), `done`, `created_at`, `updated_at`
 
 **list_permissions**: `list_id` and `user_id` (composite primary key), `role` (`read` or `write`), `created_at`
 
@@ -39,7 +43,7 @@ IDs are random UUIDs. The client assigns the IDs of items, so that items can be 
 
 **schema_migrations**: `name`, `applied_at`
 
-When a user or a list is deleted, MySQL removes all dependent rows through foreign keys with `ON DELETE CASCADE`. The app deletes expired sessions and CAPTCHAs every 15 minutes.
+When a user or a list is deleted, MySQL removes all dependent rows through foreign keys with `ON DELETE CASCADE`. When a group is deleted, its items stay without a group (`ON DELETE SET NULL`). The app deletes expired sessions and CAPTCHAs every 15 minutes.
 
 ## Indexes
 
@@ -49,7 +53,8 @@ When a user or a list is deleted, MySQL removes all dependent rows through forei
 | `uq_lists_share_token` | Access through a share link |
 | `ix_users_admin` | Check that an administrator remains |
 | `ix_lists_owner` | Overview of own lists |
-| `ix_items_list` | Items of a list in order |
+| `ix_items_list` | Items of a list |
+| `ix_groups_list` | Groups of a list in order |
 | `ix_permissions_user` | Lists shared with me |
 | `ix_sessions_user`, `ix_sessions_expires`, `ix_captchas_expires` | Signing out all devices, cleaning up |
 
@@ -59,7 +64,7 @@ On startup, the app runs all files from `src/migrations` that are not yet listed
 
 To make a change:
 
-1. Create a file with the next number, e.g. `004_item_category.sql`.
+1. Create a file with the next number, e.g. `005_item_note.sql`.
 2. Only add things (`ADD COLUMN ... NULL`, `CREATE TABLE`), never delete data.
 3. Never change files that have been released.
 

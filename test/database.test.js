@@ -78,11 +78,11 @@ test('wrong credentials fail immediately, an unreachable database is retried', a
 
 test('schema has all entities, foreign keys and indexes', async () => {
     const [tables] = await app.pool.query('SELECT TABLE_NAME AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()');
-    for (const t of ['users', 'lists', 'list_items', 'list_permissions', 'sessions']) assert.ok(tables.some((r) => r.t === t), t);
+    for (const t of ['users', 'lists', 'list_groups', 'list_items', 'list_permissions', 'sessions']) assert.ok(tables.some((r) => r.t === t), t);
     const [fks] = await app.pool.query(
         "SELECT CONSTRAINT_NAME AS n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY'",
     );
-    assert.equal(fks.length, 5);
+    assert.equal(fks.length, 7);
 });
 
 test('restarting and updating keeps existing data', async () => {
@@ -116,7 +116,12 @@ test('updating from version 1.0.0 keeps all accounts and grants no rights', asyn
     try {
         await resetDatabase({ dir });
         await app.pool.query("INSERT INTO users (id, username, password_hash, created_at) VALUES (UUID(), 'keeper', 'x', NOW())");
+        await app.pool.query("INSERT INTO lists (id, owner_id, name, created_at, updated_at) SELECT UUID(), id, 'Alt', NOW(), NOW() FROM users");
+        await app.pool.query(`INSERT INTO list_items (id, list_id, name, created_at, updated_at) WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+            SELECT UUID(), (SELECT id FROM lists), i, '2026-12-29 10:00:00' + INTERVAL i MICROSECOND, NOW() FROM n ORDER BY RAND()`);
         assert.ok((await migrate(db, { log: silent })).includes('002_admin.sql'));
+        const [items] = await app.pool.query('SELECT name FROM list_items ORDER BY position');
+        assert.deepEqual(items.map((i) => Number(i.name)), Array.from({ length: 300 }, (_, i) => i + 1), 'items keep their order');
         const [[user]] = await app.pool.query('SELECT username, display_name, is_admin, disabled FROM users');
         assert.deepEqual({ ...user }, { username: 'keeper', display_name: 'keeper', is_admin: 0, disabled: 0 });
     } finally {

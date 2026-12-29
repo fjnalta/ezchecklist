@@ -1,6 +1,6 @@
 'use strict';
 
-const { test, before } = require('node:test');
+const { test, before, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
 let ops;
@@ -20,6 +20,52 @@ test('pending operations are shown on top of the server state', () => {
     ]);
     assert.deepEqual(result.map((i) => [i.name, i.quantity, i.done, Boolean(i.pending)]), [['Milch', '2 l', false, true], ['Eier', null, true, true]]);
     assert.equal(items[0].quantity, '1 l', 'server state is untouched');
+});
+
+describe('moving items', () => {
+    const item = (id, position, extra = {}) => ({ id, position, groupId: null, done: false, ...extra });
+    const list = [item('a', 1), item('b', 2), item('x', 2.5, { done: true }), item('c', 3), item('g', 7, { groupId: 'G' })];
+    /** Applies a move like the app does and returns the resulting order of the group */
+    const run = (items, id, groupId, beforeId) => {
+        const changes = ops.moveItem(items, id, groupId, beforeId);
+        const next = ops.applyOps(items, changes.map(({ item: i, changes: c }) => ({ type: 'update', itemId: i.id, changes: c })));
+        return { count: changes.length, next, order: next.filter((i) => i.groupId === groupId).map((i) => i.id).join('') };
+    };
+
+    test('one change is enough to put an item anywhere', () => {
+        assert.deepEqual([run(list, 'c', null, 'a').order, run(list, 'c', null, 'a').count], ['cabx', 1]);
+        assert.equal(run(list, 'c', null, 'b').order, 'acbx');
+        assert.equal(run(list, 'a', null, null).order, 'bxca');
+        assert.equal(run(list, 'a', 'G', 'g').order, 'ag');
+        assert.equal(run(list, 'a', 'G', null).order, 'ga');
+        assert.equal(run(list, 'a', 'empty', null).order, 'a');
+        assert.equal(run(list, 'a', null, 'deleted').order, 'bxca', 'the neighbour is gone: to the end');
+    });
+
+    test('nothing happens if the item is already there', () => {
+        for (const [id, before] of [['a', 'b'], ['b', 'c'], ['c', null], ['b', 'b']]) assert.deepEqual(ops.moveItem(list, id, null, before), [], id);
+        assert.deepEqual(ops.moveItem(list, 'gone', null, 'a'), []);
+    });
+
+    test('still works when there is no number left between two neighbours', () => {
+        let items = [item('a', 1), item('b', 1), item('c', 1)];
+        assert.equal(run(items, 'c', null, 'b').order, 'acb', 'equal positions');
+        items = [item('a', 1), item('b', 2), item('c', 3)];
+        for (let i = 0; i < 300; i++) {
+            const [, second, third] = items;
+            const { next, order } = run(items, third.id, null, second.id);
+            assert.equal(order, `${items[0].id}${third.id}${second.id}`, `round ${i}`);
+            items = next;
+        }
+    });
+
+    test('new items go to the end of their group, lists from an older version leave it to the server', () => {
+        assert.equal(ops.endPosition(list, null), 4);
+        assert.equal(ops.endPosition(list, 'G'), 8);
+        assert.equal(ops.endPosition(list, 'empty'), 1);
+        assert.equal(ops.endPosition([milk], null), undefined);
+        assert.deepEqual(ops.moveItem([milk, { ...milk, id: 'n' }], 'n', null, 'm'), []);
+    });
 });
 
 test('an item created twice (answer lost, already in the server state) shows up once', () => {

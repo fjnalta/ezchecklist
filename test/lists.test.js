@@ -312,3 +312,93 @@ describe('display names', () => {
         assert.equal((await c.owner.get('/api/session')).body.user.displayName, 'owner');
     });
 });
+
+describe('groups', () => {
+    const groupNames = (list) => list.groups.map((g) => g.name);
+    const addGroup = async (client, base, name) => (await client.post(`${base}/groups`, { name })).body.list.groups.at(-1);
+
+    test('create, rename, reorder and delete, the items stay', async () => {
+        const { base, item } = await sharedList();
+        const [fruit, bread] = [await addGroup(c.owner, base, ' Obst '), await addGroup(c.writer, base, 'Brot')];
+        const renamed = await c.owner.patch(`${base}/groups/${fruit.id}`, { name: 'Obst & Gemüse' });
+        assert.deepEqual(groupNames(renamed.body.list), ['Obst & Gemüse', 'Brot']);
+
+        await addGroup(c.owner, base, 'Neu dazu');
+        const reordered = await c.owner.request('PUT', `${base}/groups/order`, { ids: [bread.id, randomUUID(), bread.id, fruit.id] });
+        assert.deepEqual(groupNames(reordered.body.list), ['Brot', 'Obst & Gemüse', 'Neu dazu'], 'unknown ones are ignored, missing ones follow');
+
+        await c.owner.patch(`${base}/items/${item.id}`, { groupId: fruit.id });
+        const { list } = (await c.owner.delete(`${base}/groups/${fruit.id}`)).body;
+        assert.deepEqual([groupNames(list), list.items.map((i) => [i.name, i.groupId])], [['Brot', 'Neu dazu'], [['Milch', null]]]);
+        const again = await c.owner.delete(`${base}/groups/${fruit.id}`);
+        assert.deepEqual([again.status, again.body.list.version], [200, list.version]);
+        assert.equal((await c.owner.patch(`${base}/groups/${fruit.id}`, { name: 'x' })).body.error.code, 'GROUP_NOT_FOUND');
+    });
+
+    test('items keep the order they are given', async () => {
+        const list = await c.owner.createList('Reihenfolge');
+        const base = `/api/lists/${list.id}`;
+        const [a, b, d] = [await c.owner.addItem(base, 'a'), await c.owner.addItem(base, 'b'), await c.owner.addItem(base, 'd')];
+        const order = async () => (await c.owner.get(base)).body.list.items.map((i) => i.name).join('');
+        assert.equal((await c.owner.patch(`${base}/items/${d.id}`, { position: (a.position + b.position) / 2 })).status, 200);
+        assert.equal(await order(), 'adb');
+        const tiny = 1.0000000000000002;
+        assert.equal((await c.owner.patch(`${base}/items/${d.id}`, { position: tiny })).body.item.position, tiny, 'stored without rounding');
+
+        const group = await addGroup(c.owner, base, 'G');
+        const moved = (await c.owner.patch(`${base}/items/${a.id}`, { groupId: group.id })).body;
+        assert.deepEqual([moved.item.groupId, moved.item.position], [group.id, 1]);
+        assert.equal((await c.owner.patch(`${base}/items/${a.id}`, { groupId: group.id })).body.version, moved.version, 'no change, no new version');
+        const created = await c.owner.post(`${base}/items`, { id: randomUUID(), name: 'e', groupId: group.id });
+        assert.deepEqual([created.body.item.groupId, created.body.item.position], [group.id, 2]);
+        const back = await c.owner.patch(`${base}/items/${a.id}`, { groupId: null, position: 0.5 });
+        assert.deepEqual([back.body.item.groupId, back.body.item.position], [null, 0.5]);
+        // Moving and editing at the same time do not get in each other's way.
+        const edited = await c.owner.patch(`${base}/items/${a.id}`, { name: 'A', expected: { name: 'a' } });
+        assert.deepEqual([edited.body.item.name, edited.body.item.position], ['A', 0.5]);
+    });
+
+    test('permissions: writers and share links, but not readers and strangers', async () => {
+        const { base } = await sharedList();
+        const { shareToken } = (await c.owner.patch(base, { visibility: 'public' })).body.list;
+        const group = await addGroup(c.owner, base, 'G');
+        const requests = [['POST', '/groups', { name: 'x' }], ['PATCH', `/groups/${group.id}`, { name: 'x' }], ['PUT', '/groups/order', { ids: [] }], ['DELETE', `/groups/${group.id}`]];
+        for (const [method, path, body] of requests) {
+            assert.equal((await c.reader.request(method, base + path, body)).status, 403, `reader ${method}`);
+            assert.equal((await c.stranger.request(method, base + path, body)).status, 404, `stranger ${method}`);
+            assert.equal((await c.guest.request(method, base + path, body)).status, 401, `guest ${method}`);
+        }
+        assert.deepEqual(groupNames((await c.reader.get(base)).body.list), ['G']);
+        const viaLink = await c.guest.post(`/api/shared/${shareToken}/groups`, { name: 'Vom Gast' });
+        assert.deepEqual([viaLink.status, viaLink.body.list.role, groupNames(viaLink.body.list)], [201, 'link', ['G', 'Vom Gast']]);
+    });
+
+    test('groups of other lists are out of reach', async () => {
+        const [one, two] = [await sharedList('Eins'), await sharedList('Zwei')];
+        const foreign = await addGroup(c.owner, two.base, 'Fremd');
+        assert.equal((await c.owner.patch(`${one.base}/items/${one.item.id}`, { groupId: foreign.id })).body.item.groupId, null);
+        assert.equal((await c.owner.patch(`${one.base}/groups/${foreign.id}`, { name: 'x' })).status, 404);
+        await c.owner.delete(`${one.base}/groups/${foreign.id}`);
+        assert.deepEqual(groupNames((await c.owner.get(two.base)).body.list), ['Fremd']);
+        assert.equal((await c.owner.delete(two.base)).status, 204, 'a list with groups can be deleted');
+    });
+
+    test('an item for a group deleted in the meantime is not lost', async () => {
+        const { base } = await sharedList();
+        const res = await c.owner.post(`${base}/items`, { id: randomUUID(), name: 'Später', groupId: randomUUID(), position: 1 });
+        assert.deepEqual([res.status, res.body.item.groupId], [201, null]);
+    });
+
+    test('invalid input and limits', async () => {
+        const { base, item } = await sharedList();
+        for (const name of ['', ' ', 'x'.repeat(61), null, 5]) assert.equal((await c.owner.post(`${base}/groups`, { name })).status, 400);
+        for (const body of [{ position: '1' }, { position: null }, { position: 1e16 }, { groupId: 'x' }, { groupId: 5 }]) {
+            assert.equal((await c.owner.patch(`${base}/items/${item.id}`, body)).status, 400, JSON.stringify(body));
+        }
+        for (const ids of [undefined, 'x', ['x'], Array.from({ length: 51 }, randomUUID)]) {
+            assert.equal((await c.owner.request('PUT', `${base}/groups/order`, { ids })).status, 400);
+        }
+        for (let i = 0; i < 50; i++) assert.equal((await c.owner.post(`${base}/groups`, { name: 'x' })).status, 201);
+        assert.equal((await c.owner.post(`${base}/groups`, { name: 'x' })).body.error.code, 'LIMIT_REACHED');
+    });
+});

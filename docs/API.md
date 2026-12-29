@@ -43,7 +43,7 @@ Error codes: `CAPTCHA_WRONG` (the same challenge may be tried again), `CAPTCHA_E
 |---|---|---|---|
 | `GET /api/lists` | signed in | | `{ lists }` with `total` and `done` |
 | `POST /api/lists` | signed in | `name`, `description?`, `visibility?` | 201 `{ list }` |
-| `GET /api/lists/:id` | read | | `{ list }` with `items` |
+| `GET /api/lists/:id` | read | | `{ list }` with `groups` (`id`, `name`) and `items`, both in order |
 | `PATCH /api/lists/:id` | owner | `name?`, `description?`, `visibility?`, `removeMembers?` | `{ list }` |
 | `DELETE /api/lists/:id` | owner | | 204 |
 | `POST /api/lists/:id/share-link` | owner | | `{ list }` with a new `shareToken`, the old one becomes invalid |
@@ -65,17 +65,30 @@ Switching to `private` while there are members results in 409 `HAS_MEMBERS` unti
 
 | Request | Body | Response |
 |---|---|---|
-| `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?` | 201, or 200 when repeated, `{ item, version }` |
-| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `expected?` | `{ item, version }` |
+| `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?`, `groupId?`, `position?` | 201, or 200 when repeated, `{ item, version }` |
+| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `groupId?`, `position?`, `expected?` | `{ item, version }` |
 | `DELETE /api/lists/:id/items/:itemId` | | `{ version }`, even if the item is already gone |
 
 All three require write permission and can be repeated safely.
 
 `expected` contains the values before the edit, e.g. `{ "name": "Gouda", "expected": { "name": "Cheese" } }`. If the value has changed in the meantime, the server answers with 409 `ITEM_CONFLICT` and the current item in `error.item`.
 
+Items are sorted by `position`, a number, within their group. To move an item, send a number between those of its new neighbours. Without `position`, new items and items that change their group go to the end. `groupId: null` means no group; a group that does not exist (any more) is treated the same way, so that no item is lost.
+
+## Groups
+
+| Request | Body | Response |
+|---|---|---|
+| `POST /api/lists/:id/groups` | `name` | 201 `{ list }`, the new group is the last one |
+| `PATCH /api/lists/:id/groups/:groupId` | `name` | `{ list }` |
+| `PUT /api/lists/:id/groups/order` | `ids` (all groups in the desired order) | `{ list }` |
+| `DELETE /api/lists/:id/groups/:groupId` | | `{ list }`, the items stay without a group |
+
+All of them require write permission.
+
 ## Share links
 
-`GET /api/shared/:token` returns the list. Under `/api/shared/:token/items`, the same requests are available as for items. Nothing else can be reached through the link.
+`GET /api/shared/:token` returns the list. Under `/api/shared/:token/items` and `/api/shared/:token/groups`, the same requests are available as for items and groups. Nothing else can be reached through the link.
 
 ## Administration
 

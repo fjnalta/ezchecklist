@@ -20,7 +20,54 @@ export function applyOps(items, ops) {
             result = result.filter((_, i) => i !== index);
         }
     }
-    return result;
+    return sortItems(result);
+}
+
+/** Same order as on the server. New items without a position come last, equal positions keep their order. */
+const sortItems = (items) => items.sort((a, b) => {
+    const [x, y] = [a.position ?? Infinity, b.position ?? Infinity];
+    return x < y ? -1 : x > y ? 1 : 0;
+});
+
+const inGroup = (items, groupId) => items.filter((i) => (i.groupId ?? null) === groupId);
+
+/** Position at the end of a group. Undefined leaves the choice to the server (lists cached by an older version). */
+export function endPosition(items, groupId) {
+    const positions = inGroup(items, groupId).map((i) => i.position);
+    if (positions.includes(undefined)) return undefined;
+    return Math.max(0, ...positions) + 1;
+}
+
+/**
+ * Moves an item in front of another one (beforeId null: to the end) and returns
+ * the necessary changes as [{ item, changes }]. Usually that is a single one:
+ * the item gets a number between its new neighbours. Only if there is no number
+ * left between them the whole group is numbered again.
+ */
+export function moveItem(items, id, groupId, beforeId) {
+    const moved = items.find((i) => i.id === id);
+    if (!moved || items.some((i) => i.position === undefined)) return [];
+    const group = inGroup(items, groupId);
+    const sameGroup = group.includes(moved);
+    if (sameGroup) {
+        // Done items are shown elsewhere, so only the open ones count for "already there".
+        const next = group.slice(group.indexOf(moved) + 1).find((i) => !i.done);
+        if (id === beforeId || (next?.id ?? null) === beforeId) return [];
+    }
+    const rest = group.filter((i) => i !== moved);
+    const found = rest.findIndex((i) => i.id === beforeId);
+    const index = found < 0 ? rest.length : found;
+    const low = rest[index - 1]?.position ?? -Infinity;
+    const high = rest[index]?.position ?? Infinity;
+    let position = (low + high) / 2;
+    if (high === Infinity) position = low === -Infinity ? 1 : low + 1;
+    else if (low === -Infinity) position = high - 1;
+
+    const target = sameGroup ? {} : { groupId };
+    if (low < position && position < high) return [{ item: moved, changes: { ...target, position } }];
+    return [...rest.slice(0, index), moved, ...rest.slice(index)]
+        .map((item, i) => ({ item, changes: { ...(item === moved ? target : {}), position: i + 1 } }))
+        .filter(({ item, changes }) => item === moved || item.position !== changes.position);
 }
 
 /** Applies the server's answer to a confirmed operation to the known server state. */

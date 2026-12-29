@@ -323,7 +323,13 @@ export function setOpenList(list) {
 
 const opsOf = (open) => state.ops.filter((op) => (open.token ? op.token === open.token : !op.token && op.listId === open.id && op.owner === ownerId()));
 
-export const visibleItems = () => (state.open?.server ? applyOps(state.open.server.items, opsOf(state.open)) : []);
+/** Items including own pending changes. Those of a group that no longer exists count as ungrouped. */
+export function visibleItems() {
+    const list = state.open?.server;
+    if (!list) return [];
+    const groups = new Set(list.groups?.map((g) => g.id));
+    return applyOps(list.items, opsOf(state.open)).map((i) => (!i.groupId || groups.has(i.groupId) ? i : { ...i, groupId: null }));
+}
 
 /** Runs fn at most once at a time. Calls during a run lead to exactly one more run. */
 function coalesce(fn) {

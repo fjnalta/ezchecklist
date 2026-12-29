@@ -2,7 +2,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-29
+
+### Added
+
+- Groups structure the items of a list, for example by supermarket aisle. They can be renamed, reordered and deleted; the items of a deleted group stay on the list
+- Items can be moved by dragging their handle with finger or mouse, with the arrow keys, and between groups in the edit dialog. This also works offline
+- Migration `004_groups.sql` adds the table `list_groups` and two columns to `list_items`; existing items keep their order
 
 ### Changed
 

@@ -13,6 +13,7 @@ const { CaptchaService } = require('./services/captcha');
 const { UserService } = require('./services/users');
 const { ListService } = require('./services/lists');
 const { ItemService } = require('./services/items');
+const { GroupService } = require('./services/groups');
 const { AdminService } = require('./services/admin');
 const { authRoutes, loadUser } = require('./routes/auth');
 const { listRoutes, sharedRoutes } = require('./routes/lists');
@@ -47,6 +48,7 @@ function createApp({ config, pool, log = console, captchaText }) {
     const users = new UserService(pool, captcha);
     const lists = new ListService(pool, hub);
     const items = new ItemService(pool, hub);
+    const groups = new GroupService(pool, hub);
     const admin = new AdminService(pool, { users, store, hub, log });
     const limit = limiters(config.limits);
 
@@ -85,8 +87,8 @@ function createApp({ config, pool, log = console, captchaText }) {
     api.use(sessions({ createStore: () => new MySqlSessionStore(pool), secret: config.sessionSecret, ttlMs: config.sessionTtlMs }));
     api.use(loadUser(users));
     api.use(authRoutes({ users, captcha, store, hub, limit, config }));
-    api.use('/lists', listRoutes({ lists, items, limit }));
-    api.use('/shared', sharedRoutes({ lists, items }));
+    api.use('/lists', listRoutes({ lists, items, groups, limit }));
+    api.use('/shared', sharedRoutes({ lists, items, groups }));
     api.use('/admin', adminRoutes({ admin }));
     api.use('/events', eventRoutes({ pool, hub, config }));
     api.use((req, res, next) => next(new HttpError(404, 'NOT_FOUND', 'Diese Adresse gibt es nicht.')));

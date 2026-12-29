@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { withTransaction } = require('../db');
 const { badRequest, conflict, forbidden, notFound } = require('../errors');
 const { requireList } = require('./access');
+const { groupsOf } = require('./groups');
 const { itemsOf } = require('./items');
 
 const MAX_LISTS_PER_USER = 500;
@@ -52,11 +53,11 @@ class ListService {
         return rows.map((r) => ({ ...present(r, r.role), total: r.total, done: r.done }));
     }
 
-    /** List including items, read from one consistent database snapshot */
+    /** List including groups and items, read from one consistent database snapshot */
     async get(ref) {
         return withTransaction(this.pool, async (conn) => {
             const { list, role } = await requireList(conn, ref, 'read');
-            return { ...present(list, role), items: await itemsOf(conn, list.id) };
+            return { ...present(list, role), groups: await groupsOf(conn, list.id), items: await itemsOf(conn, list.id) };
         });
     }
 

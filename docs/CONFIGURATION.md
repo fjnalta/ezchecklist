@@ -62,6 +62,7 @@ In addition to the variables above:
 | CAPTCHAs per IP address | 60 in 10 minutes; each valid for 10 minutes and 5 attempts |
 | Lists per user | 500 |
 | Items per list | 1000 |
+| Groups per list | 50 |
 | People per list | 100 |
 
 The values are defined in [src/config.js](../src/config.js) and in the services under [src/services](../src/services). The counters are kept in memory and start at zero after a restart.

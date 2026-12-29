@@ -199,6 +199,119 @@ test('changing the display name updates all open pages, the username stays the l
     await ben.api.patch('/api/auth/profile', { displayName: 'ben' });
 });
 
+/** Contents of the list as shown: { '': [ungrouped], Obst: [...] } */
+const board = (page) => page.$$eval('[data-zone]', (zones) => Object.fromEntries(zones.map((z) => [z.querySelector('h2')?.textContent ?? '', [...z.querySelectorAll('.name')].map((n) => n.textContent)])));
+async function waitForBoard(page, expected) {
+    let seen;
+    for (let i = 0; i < 100; i++) {
+        seen = await board(page);
+        if (JSON.stringify(seen) === JSON.stringify(expected)) return;
+        await new Promise((r) => { setTimeout(r, 50); });
+    }
+    assert.deepEqual(seen, expected);
+}
+const middle = (page, selector) => page.$eval(selector, (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; });
+const grip = (name) => `button[aria-label="${name} verschieben"]`;
+
+test('items can be grouped and moved with finger, mouse and keyboard, live and offline', async () => {
+    const anna = await open('/', { user: 'anna', phone: true });
+    await app.client().register('ben');
+    const list = await anna.api.createList('Gruppiert');
+    const url = `/api/lists/${list.id}`;
+    await anna.api.post(`${url}/members`, { username: 'ben', role: 'write' });
+    for (const name of ['Äpfel', 'Milch', 'Birnen']) await anna.api.addItem(url, name);
+    const ben = await open(`/lists/${list.id}`, { user: 'ben' });
+    await anna.goto(`${base}/lists/${list.id}`);
+    await waitForItem(anna, 'Birnen');
+
+    for (const name of ['Obst', 'Kühlregal']) {
+        await clickButton(anna, 'Neue Gruppe');
+        await anna.type('dialog input[name=name]', name);
+        await clickButton(anna, 'Gruppe anlegen');
+        await anna.waitForFunction(() => !document.querySelector('dialog'));
+    }
+    await waitForBoard(ben, { '': ['Äpfel', 'Milch', 'Birnen'], Obst: [], Kühlregal: [] });
+
+    // Finger: into an empty group
+    const drag = async (page, name, y) => {
+        const from = await middle(page, grip(name));
+        await page.touchscreen.touchStart(from.x, from.y);
+        await page.touchscreen.touchMove(from.x, from.y + 10);
+        await page.waitForSelector('.drag-ghost');
+        await page.touchscreen.touchMove(from.x, y);
+        await page.touchscreen.touchEnd();
+        await page.waitForFunction(() => !document.querySelector('.drag-ghost, .drop-marker, .dragging'));
+    };
+    const zone = async (page, name) => middle(page, `[data-zone="${(await anna.api.get(url)).body.list.groups.find((g) => g.name === name).id}"]`);
+    await drag(anna, 'Birnen', (await zone(anna, 'Obst')).bottom - 5);
+    await waitForBoard(anna, { '': ['Äpfel', 'Milch'], Obst: ['Birnen'], Kühlregal: [] });
+    await drag(anna, 'Äpfel', (await middle(anna, grip('Birnen'))).top + 5);
+    await waitForBoard(ben, { '': ['Milch'], Obst: ['Äpfel', 'Birnen'], Kühlregal: [] });
+
+    // Mouse, on the other device; Escape cancels
+    const start = await middle(ben, grip('Birnen'));
+    await ben.mouse.move(start.x, start.y);
+    await ben.mouse.down();
+    await ben.mouse.move(start.x, (await middle(ben, grip('Äpfel'))).top + 2, { steps: 4 });
+    await ben.keyboard.press('Escape');
+    await ben.mouse.up();
+    await waitForBoard(ben, { '': ['Milch'], Obst: ['Äpfel', 'Birnen'], Kühlregal: [] });
+    await ben.mouse.move(start.x, start.y);
+    await ben.mouse.down();
+    await ben.mouse.move(start.x, (await middle(ben, grip('Äpfel'))).top + 2, { steps: 4 });
+    await ben.mouse.up();
+    await waitForBoard(anna, { '': ['Milch'], Obst: ['Birnen', 'Äpfel'], Kühlregal: [] });
+
+    // Keyboard: through all groups, the handle keeps the focus
+    await ben.focus(grip('Milch'));
+    for (const expected of [
+        { '': [], Obst: ['Milch', 'Birnen', 'Äpfel'], Kühlregal: [] }, { '': [], Obst: ['Birnen', 'Milch', 'Äpfel'], Kühlregal: [] },
+        { '': [], Obst: ['Birnen', 'Äpfel', 'Milch'], Kühlregal: [] }, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Milch'] },
+    ]) {
+        await ben.keyboard.press('ArrowDown');
+        await waitForBoard(ben, expected);
+        await ben.waitForFunction((s) => document.activeElement === document.querySelector(s), {}, grip('Milch'));
+    }
+    await waitForText(ben, 'Milch: Kühlregal, Platz 1 von 1');
+
+    // New items for a group, offline moves are sent later
+    await anna.click('button[aria-label="Eintrag in Kühlregal hinzufügen"]');
+    await anna.keyboard.type('Butter');
+    await anna.keyboard.press('Enter');
+    await waitForBoard(ben, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Milch', 'Butter'] });
+    await settled(anna);
+    await anna.setOfflineMode(true);
+    await drag(anna, 'Butter', (await middle(anna, grip('Milch'))).top + 5);
+    await waitForBoard(anna, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Butter', 'Milch'] });
+    await anna.setOfflineMode(false);
+    await waitForBoard(ben, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Butter', 'Milch'] });
+
+    // Checked off items come back to their place, the dialog changes the group as well.
+    await toggle(ben, 'Butter');
+    await waitForItem(anna, 'Butter', 'Erledigte');
+    await toggle(anna, 'Butter');
+    await waitForBoard(ben, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Butter', 'Milch'] });
+    await ben.click('button[aria-label="Butter bearbeiten"]');
+    await ben.select('dialog select[name=group]', '');
+    await clickButton(ben, 'Speichern');
+    await waitForBoard(anna, { '': ['Butter'], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Milch'] });
+
+    // Order of the groups, deleting one keeps its items
+    await ben.click('button[aria-label="Gruppe Kühlregal bearbeiten"]');
+    await clickButton(ben, 'Nach oben');
+    await waitForBoard(anna, { '': ['Butter'], Kühlregal: ['Milch'], Obst: ['Birnen', 'Äpfel'] });
+    await ben.click('button[aria-label="Gruppe Obst bearbeiten"]');
+    await clickButton(ben, 'Löschen');
+    await waitForText(ben, 'bleiben erhalten');
+    await clickButton(ben, 'Gruppe löschen');
+    for (let i = 0; i < 60 && 'Obst' in await board(anna); i++) await new Promise((r) => { setTimeout(r, 50); });
+    const left = await board(anna);
+    assert.deepEqual([Object.keys(left), left[''].toSorted()], [['', 'Kühlregal'], ['Birnen', 'Butter', 'Äpfel']]);
+
+    await anna.api.patch(`${url}/members/${(await anna.api.get(`${url}/members`)).body.members[0].id}`, { role: 'read' });
+    await ben.waitForFunction(() => !document.querySelector('.grip, .group-new, .group-head button'));
+});
+
 test('offline: the app starts, changes are kept and sent later', async () => {
     const page = await open('/', { user: 'anna' });
     const list = await page.api.createList('Offline');
@@ -418,6 +531,7 @@ test('installable as an app, no horizontal scrolling on small phones', async () 
 
     const list = await page.api.createList('Donaudampfschifffahrtsgesellschaftskapitänsmütze', 'public');
     await page.api.addItem(`/api/lists/${list.id}`, 'x'.repeat(120), 'y'.repeat(50));
+    await page.api.post(`/api/lists/${list.id}/groups`, { name: 'G'.repeat(60) });
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     for (const url of ['/', `/lists/${list.id}`, `/lists/${list.id}?share`, '/settings', '/admin', '/admin/lists', '/nope']) {
         await page.goto(base + url);

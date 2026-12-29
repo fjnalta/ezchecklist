@@ -31,6 +31,7 @@ const ICONS = {
     back: 'M15 5l-7 7 7 7',
     check: 'M5 12.5l4.5 4.5L19 7.5',
     edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+    grip: 'M5 9.5h14M5 14.5h14',
     share: 'M12 15V4M8 7.5L12 3.5l4 4M7 11H5.5v9h13v-9H17',
     trash: 'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5',
     lock: 'M6.5 11h11v9h-11zM8.5 11V8a3.5 3.5 0 017 0v3',
