@@ -61,7 +61,7 @@ Instead, the connection always uses TLS. In the Docker setup, the one-time `cert
 
 **Live.** Server-Sent Events instead of WebSockets: data only flows from the server to the browser, the browser reconnects by itself, and no additional library is needed. An event contains only the list ID and version. The client fetches the data through the API, so every delivery passes the normal permission check.
 
-**Offline.** The app always shows the last state from the server plus your own changes that are not yet confirmed. These are kept in IndexedDB and sent in order. Because items get their ID from the client, sending them more than once is harmless. If the server refuses a change, a notice appears and you decide what to do. If the session expires, the changes wait until the same user signs in again.
+**Offline.** The app always shows the last state from the server plus your own changes that are not yet confirmed. These are kept in IndexedDB and sent in order. Because items get their ID from the client, sending them more than once is harmless. Checking off is sent together with its time, so an item checked off in the supermarket does not get the time at which the network came back. If the server refuses a change, a notice appears and you decide what to do. If the session expires, the changes wait until the same user signs in again.
 
 Creating, renaming and sharing lists and changing groups requires a connection. If an error occurs, the input stays in the form.
 
@@ -77,7 +77,7 @@ Creating, renaming and sharing lists and changing groups requires a connection. 
 
 Name, description, permissions and deletion are reserved for the owner and administrators. Invited people have access immediately and can leave a list themselves.
 
-Lists show the freely chosen display name; the username is only used for signing in and inviting. Display names are not unique. Wherever somebody grants permissions (share dialog, administration), the username is therefore shown as well if it differs from the display name.
+Lists show the freely chosen display name of the owner and of those who checked items off; the username is only used for signing in and inviting. Display names are not unique. Wherever somebody grants permissions (share dialog, administration), the username is therefore shown as well if it differs from the display name. Visitors with a share link do not see any names; items that they check off are marked with "Gast".
 
 ## Administration
 

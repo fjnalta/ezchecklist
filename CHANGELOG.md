@@ -2,6 +2,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- Checked off items show who checked them off and when. For items checked off offline, this is the time on the device. Visitors with a share link appear as "Gast" and do not see any names themselves
+- Migration `005_done_by.sql` adds three columns to `list_items`; for items that are already checked off, person and time stay unknown
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

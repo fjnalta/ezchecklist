@@ -82,7 +82,7 @@ test('schema has all entities, foreign keys and indexes', async () => {
     const [fks] = await app.pool.query(
         "SELECT CONSTRAINT_NAME AS n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY'",
     );
-    assert.equal(fks.length, 7);
+    assert.equal(fks.length, 8);
 });
 
 test('restarting and updating keeps existing data', async () => {
@@ -120,7 +120,8 @@ test('updating from version 1.0.0 keeps all accounts and grants no rights', asyn
         await app.pool.query(`INSERT INTO list_items (id, list_id, name, created_at, updated_at) WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 300)
             SELECT UUID(), (SELECT id FROM lists), i, '2026-12-29 10:00:00' + INTERVAL i MICROSECOND, NOW() FROM n ORDER BY RAND()`);
         assert.ok((await migrate(db, { log: silent })).includes('002_admin.sql'));
-        const [items] = await app.pool.query('SELECT name FROM list_items ORDER BY position');
+        const [items] = await app.pool.query('SELECT name, done_by, done_by_guest, done_at FROM list_items ORDER BY position');
+        assert.ok(items.every((i) => i.done_by === null && i.done_by_guest === 0 && i.done_at === null));
         assert.deepEqual(items.map((i) => Number(i.name)), Array.from({ length: 300 }, (_, i) => i + 1), 'items keep their order');
         const [[user]] = await app.pool.query('SELECT username, display_name, is_admin, disabled FROM users');
         assert.deepEqual({ ...user }, { username: 'keeper', display_name: 'keeper', is_admin: 0, disabled: 0 });

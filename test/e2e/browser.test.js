@@ -151,6 +151,7 @@ test('two people see each other\'s changes without reloading', async () => {
     await waitForItem(ben, 'Brot');
     await toggle(ben, 'Brot');
     await waitForItem(anna, 'Brot', 'Erledigte');
+    for (const page of [anna, ben]) await waitForText(page, 'Abgehakt von ben');
     await edit(ben, 'Brot', 'quantity', '2');
     await waitForText(anna, '2');
 
@@ -191,6 +192,11 @@ test('changing the display name updates all open pages, the username stays the l
     await anna.waitForFunction(() => document.querySelector('#nav').innerText.includes('Anna <b>Müller</b>'));
     await waitForText(anna, 'Angemeldet als anna');
     await waitForText(ben, 'von Anna <b>Müller</b>');
+
+    const item = await anna.api.addItem(`/api/lists/${list.id}`, 'Tee');
+    await anna.api.patch(`/api/lists/${list.id}/items/${item.id}`, { done: true });
+    await ben.goto(`${base}/lists/${list.id}`);
+    await waitForText(ben, 'Abgehakt von Anna <b>Müller</b>');
 
     await ben.api.patch('/api/auth/profile', { displayName: 'Benni' });
     await anna.goto(`${base}/lists/${list.id}?share`);
@@ -324,6 +330,7 @@ test('offline: the app starts, changes are kept and sent later', async () => {
     await app.stop();
     try {
         await toggle(page, 'Äpfel');
+        await waitForText(page, 'Abgehakt von anna · ');
         await add(page, 'Birnen', '3');
         await waitForText(page, 'Keine Verbindung. 2 Änderungen werden hier gespeichert');
 
@@ -338,11 +345,13 @@ test('offline: the app starts, changes are kept and sent later', async () => {
     } finally {
         await restartServer();
     }
+    const back = Date.now();
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await settled(page);
     await page.waitForFunction(() => !document.querySelector('.banner'));
     const { items } = (await page.api.get(`/api/lists/${list.id}`)).body.list;
     assert.deepEqual(items.map((i) => [i.name, i.quantity, i.done]), [['Äpfel', null, true], ['Birnen', '3', false]]);
+    assert.ok(new Date(items[0].doneAt) < back, 'the time of checking off, not of sending');
 });
 
 test('conflicting offline edits are shown and can be resolved', async () => {
@@ -427,6 +436,13 @@ test('share link: guests can edit without an account', async () => {
     await add(owner, 'Kuchen');
     await waitForItem(guest, 'Kuchen');
     assert.equal(await guest.$('button[aria-label="Liste teilen"]'), null);
+
+    await toggle(guest, 'Kuchen');
+    for (const page of [guest, owner]) await page.waitForFunction(() => /Abgehakt von Gast · \d\d\.\d\d\.\d{4},\s\d\d:\d\d/.test(document.body.innerText));
+    await toggle(owner, 'Luftballons');
+    await waitForText(owner, 'Abgehakt von anna · ');
+    await waitForText(guest, 'Abgehakt · ');
+    assert.ok(!(await guest.evaluate(() => document.body.innerText)).includes('anna'), 'guests see no names');
 
     await owner.api.patch(`/api/lists/${list.id}`, { visibility: 'private' });
     await waitForText(guest, 'Dieser Freigabelink ist ungültig');

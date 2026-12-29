@@ -1,6 +1,6 @@
 {
   "name": "ezchecklist",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Shared checklists and shopping lists as a self-hosted PWA",
   "main": "src/server.js",
   "private": true,

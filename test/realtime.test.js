@@ -123,6 +123,25 @@ describe('live updates', () => {
         for (const stream of [device, member, foreign]) stream.close();
     });
 
+    test('a new display name of a member reaches everybody who sees what they checked off', async () => {
+        const { base } = await shared();
+        const cleo = app.client();
+        await cleo.register('cleo');
+        await anna.post(`${base}/members`, { username: 'cleo', role: 'read' });
+        const item = await anna.addItem(base, 'x');
+        const rename = async (displayName) => {
+            const streams = [await anna.events(), await cleo.events()];
+            await ben.patch('/api/auth/profile', { displayName });
+            const has = (stream) => stream.events.some((e) => e.event === 'names');
+            for (let i = 0; i < 10 && !streams.every(has); i++) await new Promise((r) => { setTimeout(r, 50); });
+            for (const stream of streams) stream.close();
+            return streams.map(has);
+        };
+        assert.equal((await rename('Benni'))[1], false, 'cleo does not see the name yet');
+        await ben.patch(`${base}/items/${item.id}`, { done: true });
+        assert.deepEqual(await rename('ben'), [true, true]);
+    });
+
     test('invited and removed members are informed', async () => {
         const list = await anna.createList('Neu');
         const stream = await ben.events();

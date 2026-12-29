@@ -32,7 +32,7 @@ function itemRoutes(items) {
     });
 
     router.patch('/:itemId', async (req, res) => {
-        const b = v.body(req, ['name', 'quantity', 'done', 'groupId', 'position', 'expected']);
+        const b = v.body(req, ['name', 'quantity', 'done', 'doneAt', 'groupId', 'position', 'expected']);
         const changes = {};
         if (b.name !== undefined) changes.name = v.itemName(b.name);
         if (b.quantity !== undefined) changes.quantity = v.itemQuantity(b.quantity);
@@ -40,13 +40,15 @@ function itemRoutes(items) {
         if (b.groupId !== undefined) changes.groupId = optionalGroup(b.groupId);
         if (b.position !== undefined) changes.position = v.position(b.position);
 
+        const doneAt = b.doneAt === undefined ? undefined : v.pastTime(b.doneAt, 'doneAt');
+
         const expected = {};
         if (b.expected !== undefined) {
             const e = v.body({ body: b.expected }, ['name', 'quantity']);
             if (e.name !== undefined) expected.name = v.itemName(e.name);
             if (e.quantity !== undefined) expected.quantity = v.itemQuantity(e.quantity);
         }
-        res.json(await items.update(req.listRef, v.uuid(req.params.itemId, 'id'), changes, expected));
+        res.json(await items.update(req.listRef, v.uuid(req.params.itemId, 'id'), changes, { expected, doneAt }));
     });
 
     router.delete('/:itemId', async (req, res) => {

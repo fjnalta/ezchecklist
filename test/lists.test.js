@@ -214,6 +214,84 @@ describe('permissions', () => {
     });
 });
 
+describe('who checked an item off', () => {
+    const doneBy = async (client, base) => (await client.get(base)).body.list.items.map((i) => i.doneBy);
+
+    test('is recorded for the person who did it and forgotten when the item is open again', async () => {
+        const { base, item } = await sharedList();
+        const url = `${base}/items/${item.id}`;
+        assert.equal(item.doneBy, null);
+        assert.equal((await c.writer.patch(url, { done: true })).body.item.doneBy, 'writer');
+        await c.owner.patch(url, { done: true });
+        await c.owner.patch(url, { name: 'Hafermilch', position: 9, done: true });
+        for (const client of [c.owner, c.writer, c.reader]) assert.deepEqual(await doneBy(client, base), ['writer'], 'editing and repeating change nothing');
+        assert.equal((await c.owner.patch(url, { done: false })).body.item.doneBy, null);
+        assert.equal((await c.owner.patch(url, { done: true })).body.item.doneBy, 'owner');
+    });
+
+    test('the time is that of the device, but never in the future', async () => {
+        const { base, item } = await sharedList();
+        const url = `${base}/items/${item.id}`;
+        const near = (value) => Math.abs(Date.now() - new Date(value)) < 10000;
+        assert.equal(item.doneAt, null);
+        assert.ok(near((await c.writer.patch(url, { done: true })).body.item.doneAt), 'now, if the client does not say');
+        assert.equal((await c.writer.patch(url, { done: false })).body.item.doneAt, null);
+        const doneAt = '2026-01-02T03:04:05.678Z'; // checked off offline
+        assert.equal((await c.writer.patch(url, { done: true, doneAt })).body.item.doneAt, doneAt);
+        await c.owner.patch(url, { done: true, doneAt: new Date().toISOString() });
+        assert.equal((await c.owner.patch(url, { quantity: '2 l' })).body.item.doneAt, doneAt, 'editing and repeating change nothing');
+        await c.owner.patch(url, { done: false });
+        assert.ok(near((await c.owner.patch(url, { done: true, doneAt: '2099-01-01T00:00:00Z' })).body.item.doneAt));
+        for (const wrong of ['yesterday', '2026-13-01T00:00:00Z', '2026-01-01', 5, null]) {
+            assert.equal((await c.owner.patch(url, { done: true, doneAt: wrong })).status, 400, String(wrong));
+        }
+    });
+
+    test('cannot be chosen by the client, restored items have nobody', async () => {
+        const { base, item } = await sharedList();
+        assert.equal((await c.writer.patch(`${base}/items/${item.id}`, { done: true, doneBy: 'owner' })).status, 400);
+        const restored = await c.writer.post(`${base}/items`, { id: randomUUID(), name: 'Brot', done: true });
+        assert.deepEqual([restored.body.item.done, restored.body.item.doneBy, restored.body.item.doneByGuest, restored.body.item.doneAt], [true, null, false, null]);
+    });
+
+    test('guests see no names and are recorded as guests', async () => {
+        const { base, item } = await sharedList();
+        await c.owner.patch('/api/auth/profile', { displayName: 'Die Chefin' });
+        try {
+            await c.owner.patch(`${base}/items/${item.id}`, { done: true });
+            const { shareToken } = (await c.owner.patch(base, { visibility: 'public' })).body.list;
+            const shared = `/api/shared/${shareToken}`;
+            const url = `${shared}/items/${item.id}`;
+            const answers = [
+                await c.guest.get(shared), await c.guest.patch(url, { done: true }), await c.guest.patch(url, { quantity: '3 l' }),
+                await c.guest.patch(url, { name: 'x', expected: { name: 'y' } }), await c.guest.post(`${shared}/items`, { id: item.id, name: 'x' }),
+            ];
+            assert.deepEqual(answers.map((r) => r.status), [200, 200, 200, 409, 200]);
+            for (const { text } of answers) assert.ok(!/"doneBy"|Chefin/.test(text), text);
+            assert.deepEqual(await doneBy(c.owner, base), ['Die Chefin']);
+            await c.guest.patch(url, { done: false });
+            await c.guest.patch(url, { done: true });
+            const [seen] = (await c.owner.get(base)).body.list.items;
+            assert.deepEqual([seen.doneBy, seen.doneByGuest, Boolean(seen.doneAt)], [null, true, true]);
+            assert.equal((await c.owner.patch(`${base}/items/${item.id}`, { done: false })).body.item.doneByGuest, false);
+        } finally {
+            await c.owner.patch('/api/auth/profile', { displayName: 'owner' });
+        }
+    });
+
+    test('deleting the account keeps the item', async () => {
+        const { base, item } = await sharedList();
+        const leaver = app.client();
+        await leaver.register('leaver');
+        await c.owner.post(`${base}/members`, { username: 'leaver', role: 'write' });
+        await leaver.patch(`${base}/items/${item.id}`, { done: true });
+        assert.deepEqual(await doneBy(c.owner, base), ['leaver']);
+        await app.pool.query("DELETE FROM users WHERE username = 'leaver'");
+        const [left] = (await c.owner.get(base)).body.list.items;
+        assert.deepEqual([left.name, left.done, left.doneBy, left.doneByGuest, Boolean(left.doneAt)], ['Milch', true, null, false, true], 'not mistaken for a guest');
+    });
+});
+
 describe('public share links', () => {
     test('guests can read and edit without an account', async () => {
         const list = await c.owner.createList('Party', 'public');

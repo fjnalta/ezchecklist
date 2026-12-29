@@ -6,8 +6,8 @@
  * swallow a local change.
  */
 
-/** Applies operations to the items of a list. */
-export function applyOps(items, ops) {
+/** Applies operations to the items of a list. me is the display name of the user, null for guests. */
+export function applyOps(items, ops, me = null) {
     let result = items.map((item) => ({ ...item }));
     for (const op of ops) {
         if (op.status === 'failed') continue;
@@ -15,13 +15,21 @@ export function applyOps(items, ops) {
         if (op.type === 'create') {
             if (index < 0) result.push({ id: op.itemId, done: false, quantity: null, ...op.changes, pending: true });
         } else if (op.type === 'update') {
-            if (index >= 0) result[index] = { ...result[index], ...op.changes, pending: true };
+            if (index < 0) continue;
+            const before = result[index];
+            const next = { ...before, ...op.changes, pending: true };
+            // Same rule as on the server: only a real change of the check mark counts.
+            if (next.done !== before.done) Object.assign(next, { doneBy: next.done ? me : null, doneByGuest: next.done && me === null, doneAt: next.done ? timeOf(op) : null });
+            result[index] = next;
         } else if (op.type === 'delete' && index >= 0) {
             result = result.filter((_, i) => i !== index);
         }
     }
     return sortItems(result);
 }
+
+/** When the user made the change, no matter when it gets sent */
+const timeOf = (op) => new Date(op.createdAt ?? Date.now()).toISOString();
 
 /** Same order as on the server. New items without a position come last, equal positions keep their order. */
 const sortItems = (items) => items.sort((a, b) => {
@@ -83,7 +91,7 @@ export function toRequest(op) {
     if (op.type === 'create') return { method: 'POST', path: `${base}/items`, body: { id: op.itemId, ...op.changes } };
     const path = `${base}/items/${op.itemId}`;
     if (op.type === 'delete') return { method: 'DELETE', path };
-    return { method: 'PATCH', path, body: { ...op.changes, ...(op.expected ? { expected: op.expected } : {}) } };
+    return { method: 'PATCH', path, body: { ...op.changes, ...(op.changes.done ? { doneAt: timeOf(op) } : {}), ...(op.expected ? { expected: op.expected } : {}) } };
 }
 
 /**

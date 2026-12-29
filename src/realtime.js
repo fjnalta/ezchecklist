@@ -82,16 +82,19 @@ class RealtimeHub {
     }
 
     /**
-     * Call after somebody changed their display name. Lists show the name of
-     * their owner, so the other devices of this person and everybody who sees
-     * one of their lists refetch what they show.
+     * Call after somebody changed their display name. Lists show the names of
+     * their owner and of those who checked items off, so the other devices of
+     * this person and everybody who sees such a list refetch what they show.
      */
     async nameChanged(userId) {
         try {
             const [rows] = await this.pool.execute(
-                `SELECT DISTINCT p.user_id AS id FROM list_permissions p
-                 JOIN lists l ON l.id = p.list_id WHERE l.owner_id = ?`,
-                [userId],
+                `SELECT p.user_id AS id FROM list_permissions p JOIN lists l ON l.id = p.list_id WHERE l.owner_id = ?
+                 UNION
+                 SELECT p.user_id FROM list_permissions p JOIN list_items i ON i.list_id = p.list_id WHERE i.done_by = ?
+                 UNION
+                 SELECT l.owner_id FROM lists l JOIN list_items i ON i.list_id = l.id WHERE i.done_by = ?`,
+                [userId, userId, userId],
             );
             const users = new Set([userId, ...rows.map((r) => r.id)]);
             for (const c of [...this.connections]) {

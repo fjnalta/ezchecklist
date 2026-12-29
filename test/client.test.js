@@ -22,6 +22,28 @@ test('pending operations are shown on top of the server state', () => {
     assert.equal(items[0].quantity, '1 l', 'server state is untouched');
 });
 
+test('checking off shows the own name right away, other changes keep the name', () => {
+    const items = [milk, { id: 'b', name: 'Brot', quantity: null, done: true, doneBy: 'Ben' }];
+    const update = (itemId, changes) => ({ type: 'update', itemId, changes });
+    const run = (list, me) => ops.applyOps(items, list, me).map((i) => i.doneBy ?? null);
+    assert.deepEqual(run([update('m', { done: true })], 'Anna'), ['Anna', 'Ben']);
+    assert.deepEqual(run([update('m', { done: true })]), [null, 'Ben'], 'guests have no name');
+    assert.deepEqual(run([update('b', { done: true }), update('b', { quantity: '2' })], 'Anna'), [null, 'Ben']);
+    assert.deepEqual(run([update('b', { done: false })], 'Anna'), [null, null]);
+    assert.deepEqual(run([update('b', { done: false }), update('b', { done: true })], 'Anna'), [null, 'Anna']);
+});
+
+test('checking off counts from the moment it happened, not from when it is sent', () => {
+    const op = { type: 'update', listId: 'L', itemId: 'm', changes: { done: true }, createdAt: Date.UTC(2026, 11, 29, 17, 5) };
+    const doneAt = '2026-12-29T17:05:00.000Z';
+    const shown = ({ done, doneBy, doneByGuest, doneAt: at }) => [done, doneBy, doneByGuest, at];
+    assert.deepEqual(shown(ops.applyOps([milk], [op], 'Anna')[0]), [true, 'Anna', false, doneAt]);
+    assert.deepEqual(shown(ops.applyOps([milk], [op])[0]), [true, null, true, doneAt]);
+    assert.deepEqual(shown(ops.applyOps([milk], [op, { ...op, changes: { done: false } }])[0]), [false, null, false, null]);
+    assert.deepEqual(ops.toRequest(op).body, { done: true, doneAt });
+    assert.deepEqual(ops.toRequest({ ...op, changes: { done: false } }).body, { done: false });
+});
+
 describe('moving items', () => {
     const item = (id, position, extra = {}) => ({ id, position, groupId: null, done: false, ...extra });
     const list = [item('a', 1), item('b', 2), item('x', 2.5, { done: true }), item('c', 3), item('g', 7, { groupId: 'G' })];

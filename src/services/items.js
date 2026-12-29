@@ -4,22 +4,28 @@ const { badRequest, conflict, notFound } = require('../errors');
 const { writeList } = require('./write');
 
 const MAX_ITEMS_PER_LIST = 1000;
-const COLUMNS = 'id, list_id AS listId, group_id AS groupId, position, name, quantity, done, created_at AS createdAt, updated_at AS updatedAt';
+const SELECT = `SELECT i.id, i.list_id AS listId, i.group_id AS groupId, i.position, i.name, i.quantity, i.done,
+    i.done_by AS doneById, u.display_name AS doneByName, i.done_by_guest AS doneByGuest, i.done_at AS doneAt, i.created_at AS createdAt, i.updated_at AS updatedAt
+    FROM list_items i LEFT JOIN users u ON u.id = i.done_by`;
 
-const present = (row) => ({
+/** doneBy is missing for share links: names are not shown to anonymous holders of a link. */
+const present = (row, ref) => ({
     id: row.id,
     groupId: row.groupId,
     position: row.position,
     name: row.name,
     quantity: row.quantity,
     done: Boolean(row.done),
+    ...(ref.token === undefined && { doneBy: row.doneByName }),
+    doneByGuest: Boolean(row.doneByGuest),
+    doneAt: row.doneAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
 });
 
-async function itemsOf(conn, listId) {
-    const [rows] = await conn.execute(`SELECT ${COLUMNS} FROM list_items WHERE list_id = ? ORDER BY position, created_at, id`, [listId]);
-    return rows.map(present);
+async function itemsOf(conn, listId, ref) {
+    const [rows] = await conn.execute(`${SELECT} WHERE i.list_id = ? ORDER BY i.position, i.created_at, i.id`, [listId]);
+    return rows.map((row) => present(row, ref));
 }
 
 /** A group that has been deleted in the meantime is no reason to refuse an item, it ends up without a group. */
@@ -44,13 +50,18 @@ class ItemService {
         this.hub = hub;
     }
 
-    /** Without a position the item goes to the end of its group. */
+    /**
+     * Without a position the item goes to the end of its group. An item that is
+     * done from the start was restored after deleting it. Neither person nor time
+     * is recorded for it, because it was not checked off just now and not
+     * necessarily by whoever restores it.
+     */
     async create(ref, { id, name, quantity, done, groupId, position }) {
         const result = await writeList(this.pool, this.hub, ref, async (conn, list) => {
             const existing = await this.find(conn, id);
             if (existing) {
                 if (existing.listId !== list.id) throw conflict('ID_TAKEN', 'Dieser Eintrag existiert bereits.');
-                return { item: present(existing), created: false, unchanged: true };
+                return { item: present(existing, ref), created: false, unchanged: true };
             }
             const [[{ n }]] = await conn.execute('SELECT COUNT(*) AS n FROM list_items WHERE list_id = ?', [list.id]);
             if (n >= MAX_ITEMS_PER_LIST) {
@@ -62,7 +73,7 @@ class ItemService {
                  VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
                 [id, list.id, group, position ?? await endOfGroup(conn, list.id, group), name, quantity, done ? 1 : 0],
             );
-            return { item: present(await this.find(conn, id)), created: true };
+            return { item: present(await this.find(conn, id), ref), created: true };
         });
         return { item: result.item, created: result.created, version: result.version };
     }
@@ -72,9 +83,10 @@ class ItemService {
      * same item are merged. expected holds the values the user was looking at
      * while editing. If someone else changed the same field in the meantime,
      * nothing is overwritten and a conflict is reported instead. For checking
-     * off and moving the last change simply wins.
+     * off and moving the last change simply wins. doneAt is the time at which the
+     * item was checked off on the device, which may have been offline.
      */
-    async update(ref, itemId, changes, expected = {}) {
+    async update(ref, itemId, changes, { expected = {}, doneAt = new Date() } = {}) {
         const { item, version } = await writeList(this.pool, this.hub, ref, async (conn, list) => {
             const current = await this.find(conn, itemId);
             if (!current || current.listId !== list.id) throw itemNotFound();
@@ -82,7 +94,7 @@ class ItemService {
             for (const field of ['name', 'quantity']) {
                 if (changes[field] === undefined || expected[field] === undefined) continue;
                 if (current[field] !== expected[field] && current[field] !== changes[field]) {
-                    throw conflict('ITEM_CONFLICT', 'Jemand anderes hat diesen Eintrag inzwischen geändert.', { item: present(current) });
+                    throw conflict('ITEM_CONFLICT', 'Jemand anderes hat diesen Eintrag inzwischen geändert.', { item: present(current, ref) });
                 }
             }
             const groupId = changes.groupId === undefined ? current.groupId : await knownGroup(conn, list.id, changes.groupId);
@@ -95,13 +107,17 @@ class ItemService {
             };
             const before = { ...current, done: Boolean(current.done) };
             if (Object.keys(next).every((field) => next[field] === before[field])) {
-                return { item: present(current), unchanged: true };
+                return { item: present(current, ref), unchanged: true };
             }
+            // Only whoever really checks the item off counts, not somebody who edits or moves it later.
+            let by = [current.doneById, current.doneByGuest, current.doneAt];
+            if (next.done !== before.done) by = next.done ? [ref.userId ?? null, ref.token === undefined ? 0 : 1, doneAt] : [null, 0, null];
             await conn.execute(
-                'UPDATE list_items SET group_id = ?, position = ?, name = ?, quantity = ?, done = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?',
-                [next.groupId, next.position, next.name, next.quantity, next.done ? 1 : 0, itemId],
+                `UPDATE list_items SET group_id = ?, position = ?, name = ?, quantity = ?, done = ?,
+                        done_by = ?, done_by_guest = ?, done_at = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
+                [next.groupId, next.position, next.name, next.quantity, next.done ? 1 : 0, ...by, itemId],
             );
-            return { item: present(await this.find(conn, itemId)) };
+            return { item: present(await this.find(conn, itemId), ref) };
         });
         return { item, version };
     }
@@ -115,7 +131,7 @@ class ItemService {
     }
 
     async find(conn, id) {
-        const [rows] = await conn.execute(`SELECT ${COLUMNS} FROM list_items WHERE id = ?`, [id]);
+        const [rows] = await conn.execute(`${SELECT} WHERE i.id = ?`, [id]);
         return rows[0];
     }
 }

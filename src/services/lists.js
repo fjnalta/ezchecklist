@@ -57,7 +57,7 @@ class ListService {
     async get(ref) {
         return withTransaction(this.pool, async (conn) => {
             const { list, role } = await requireList(conn, ref, 'read');
-            return { ...present(list, role), groups: await groupsOf(conn, list.id), items: await itemsOf(conn, list.id) };
+            return { ...present(list, role), groups: await groupsOf(conn, list.id), items: await itemsOf(conn, list.id, ref) };
         });
     }
 

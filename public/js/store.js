@@ -328,7 +328,8 @@ export function visibleItems() {
     const list = state.open?.server;
     if (!list) return [];
     const groups = new Set(list.groups?.map((g) => g.id));
-    return applyOps(list.items, opsOf(state.open)).map((i) => (!i.groupId || groups.has(i.groupId) ? i : { ...i, groupId: null }));
+    const me = state.open.token ? null : state.user?.displayName ?? '';
+    return applyOps(list.items, opsOf(state.open), me).map((i) => (!i.groupId || groups.has(i.groupId) ? i : { ...i, groupId: null }));
 }
 
 /** Runs fn at most once at a time. Calls during a run lead to exactly one more run. */
@@ -381,7 +382,7 @@ function connectEvents() {
     source.addEventListener('foreign-list', ({ data }) => {
         if (state.open?.id === JSON.parse(data).id) refreshOpenList();
     });
-    // The owner of a visible list, or this account on another device, has a new display name.
+    // Somebody whose name is shown in a visible list, or this account on another device, has a new display name.
     source.addEventListener('names', () => {
         loadSession();
         refreshAll();

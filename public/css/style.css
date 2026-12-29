@@ -448,7 +448,8 @@ textarea { resize: vertical; min-height: 84px; }
     cursor: pointer;
     touch-action: manipulation;
 }
-.item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item .done-by { display: block; color: var(--ink-soft); font-size: .875rem; line-height: 1.35; }
 .item .quantity {
     max-width: 40%;
     overflow-wrap: anywhere;
@@ -516,7 +517,7 @@ textarea { resize: vertical; min-height: 84px; }
 /* No room for name and quantity side by side */
 @media (max-width: 360px) {
     .item label { flex-wrap: wrap; row-gap: 0; }
-    .item .name { flex-basis: calc(100% - 42px); }
+    .item .text { flex-basis: calc(100% - 42px); }
     .item .quantity { max-width: none; padding-left: 42px; text-align: left; font-size: .875rem; }
 }
 

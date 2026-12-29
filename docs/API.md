@@ -66,7 +66,7 @@ Switching to `private` while there are members results in 409 `HAS_MEMBERS` unti
 | Request | Body | Response |
 |---|---|---|
 | `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?`, `groupId?`, `position?` | 201, or 200 when repeated, `{ item, version }` |
-| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `groupId?`, `position?`, `expected?` | `{ item, version }` |
+| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `doneAt?`, `groupId?`, `position?`, `expected?` | `{ item, version }` |
 | `DELETE /api/lists/:id/items/:itemId` | | `{ version }`, even if the item is already gone |
 
 All three require write permission and can be repeated safely.
@@ -74,6 +74,14 @@ All three require write permission and can be repeated safely.
 `expected` contains the values before the edit, e.g. `{ "name": "Gouda", "expected": { "name": "Cheese" } }`. If the value has changed in the meantime, the server answers with 409 `ITEM_CONFLICT` and the current item in `error.item`.
 
 Items are sorted by `position`, a number, within their group. To move an item, send a number between those of its new neighbours. Without `position`, new items and items that change their group go to the end. `groupId: null` means no group; a group that does not exist (any more) is treated the same way, so that no item is lost.
+
+Three fields tell who checked an item off and when. The server sets them when `done` changes from `false` to `true` and clears them when the item is open again:
+
+- `doneBy`: display name of the person, `null` for guests and deleted accounts. Missing when the list is accessed through a share link.
+- `doneByGuest`: `true` if it happened through a share link
+- `doneAt`: time, `null` if unknown (items created with `done: true`, which is how a deletion is undone, or checked off before version 1.4.0)
+
+Only `doneAt` can be sent along with `done: true`, as ISO 8601 in UTC, so that items checked off offline get the right time. Without it, or if it is in the future, the current time is used.
 
 ## Groups
 
@@ -119,7 +127,7 @@ data: {"id":"90efe11c-…","version":7}
 
 `list` only reports that something has changed; the client fetches the content through the API. `version: null` means that the list no longer exists. For lists they are not part of, administrators receive the event `foreign-list` with the same content instead.
 
-`names` (without content) means that a display name has changed. It is sent to the person's own devices, to all members of their lists and to administrators.
+`names` (without content) means that a display name has changed. It is sent to the person's own devices, to all members of their lists, to everybody with access to a list on which they checked something off, and to administrators.
 
 ## Health
 

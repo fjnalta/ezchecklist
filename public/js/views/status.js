@@ -47,7 +47,7 @@ function resolveDialog() {
             replace(body, ops.map((op) => {
                 const { label = 'Eintrag', changes = {}, error } = op;
                 const mine = op.type === 'delete' ? 'gelöscht' : describe({ name: changes.name ?? label, quantity: changes.quantity });
-                const again = { token: op.token, listId: op.listId, label };
+                const again = { token: op.token, listId: op.listId, label, createdAt: op.createdAt };
                 let retry;
                 if (error.code === 'ITEM_CONFLICT') {
                     retry = ['Meine Fassung übernehmen', async () => {

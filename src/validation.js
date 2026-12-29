@@ -114,6 +114,13 @@ function position(value) {
     return value;
 }
 
+/** Time at which something happened on the device, as ISO 8601 in UTC. A clock that is fast must not lead into the future. */
+function pastTime(value, field) {
+    const time = typeof value === 'string' && /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(value) ? new Date(value) : null;
+    if (!time || Number.isNaN(time.getTime())) throw badRequest('INVALID_INPUT', 'Ungültiger Zeitpunkt.', { field });
+    return new Date(Math.min(time, Date.now()));
+}
+
 function uuids(value, field, max) {
     if (!Array.isArray(value) || value.length > max) throw badRequest('INVALID_INPUT', 'Ungültige Auswahl.', { field });
     return value.map((id) => uuid(id, field));
@@ -134,5 +141,5 @@ const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 const isToken = (v) => typeof v === 'string' && TOKEN.test(v);
 
 module.exports = {
-    body, listName, listDescription, groupName, itemName, itemQuantity, username, displayName, newPassword, oneOf, boolean, uuid, uuids, position, search, page, isUuid, isToken,
+    body, listName, listDescription, groupName, itemName, itemQuantity, username, displayName, newPassword, oneOf, boolean, uuid, uuids, position, pastTime, search, page, isUuid, isToken,
 };
