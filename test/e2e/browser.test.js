@@ -171,6 +171,34 @@ test('two people see each other\'s changes without reloading', async () => {
     await waitForText(ben, 'Liste nicht verfügbar');
 });
 
+test('changing the display name updates all open pages, the username stays the login', async () => {
+    const anna = await open('/', { user: 'anna' });
+    await app.client().register('ben');
+    const list = await anna.api.createList('Namensliste');
+    await anna.api.post(`/api/lists/${list.id}/members`, { username: 'ben', role: 'write' });
+    const ben = await open('/', { user: 'ben' });
+    await waitForText(ben, 'von anna');
+
+    const rename = async (value) => {
+        await anna.$eval('input[name=displayName]', (el, v) => { el.value = v; }, value);
+        await clickButton(anna, 'Speichern');
+    };
+    await anna.goto(`${base}/settings`);
+    await rename(' ');
+    await waitForText(anna, 'Der Anzeigename darf nicht leer sein.');
+    await rename('Anna <b>Müller</b>');
+    await waitForText(anna, 'Anzeigename geändert');
+    await anna.waitForFunction(() => document.querySelector('#nav').innerText.includes('Anna <b>Müller</b>'));
+    await waitForText(anna, 'Angemeldet als anna');
+    await waitForText(ben, 'von Anna <b>Müller</b>');
+
+    await ben.api.patch('/api/auth/profile', { displayName: 'Benni' });
+    await anna.goto(`${base}/lists/${list.id}?share`);
+    await anna.waitForSelector('select[aria-label="Berechtigung von Benni (ben)"]');
+    await anna.api.patch('/api/auth/profile', { displayName: 'anna' });
+    await ben.api.patch('/api/auth/profile', { displayName: 'ben' });
+});
+
 test('offline: the app starts, changes are kept and sent later', async () => {
     const page = await open('/', { user: 'anna' });
     const list = await page.api.createList('Offline');

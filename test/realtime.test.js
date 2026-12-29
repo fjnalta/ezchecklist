@@ -110,6 +110,19 @@ describe('live updates', () => {
         foreign.close();
     });
 
+    test('a new display name reaches own devices and members, but not strangers', async () => {
+        await shared();
+        const stranger = app.client();
+        await stranger.register('nosy');
+        const [device, member, foreign] = [await anna.events(), await ben.events(), await stranger.events()];
+        await anna.patch('/api/auth/profile', { displayName: 'Anna B.' });
+        const has = (stream) => stream.events.some((e) => e.event === 'names');
+        for (let i = 0; i < 60 && !(has(device) && has(member)); i++) await new Promise((r) => { setTimeout(r, 50); });
+        assert.deepEqual([has(device), has(member), has(foreign)], [true, true, false]);
+        assert.ok(!JSON.stringify(member.events).includes('Anna B.'), 'content is not pushed');
+        for (const stream of [device, member, foreign]) stream.close();
+    });
+
     test('invited and removed members are informed', async () => {
         const list = await anna.createList('Neu');
         const stream = await ben.events();

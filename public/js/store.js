@@ -50,6 +50,8 @@ export async function init() {
     const cached = await storage.getCache('session');
     if (cached) {
         // Show the last known state right away, the server confirms it in the background.
+        // Sessions cached before version 1.2.0 do not contain a display name yet.
+        if (cached.user) cached.user.displayName ??= cached.user.username;
         Object.assign(state, cached);
         connectEvents();
         loadSession();
@@ -94,6 +96,14 @@ export async function authenticate(kind, credentials) {
     }
     sessionGeneration++;
     await setSession(user);
+    tellTabs('session');
+}
+
+export async function changeDisplayName(displayName) {
+    const { user } = await api('PATCH', '/api/auth/profile', { displayName });
+    sessionGeneration++; // an answer that is still on its way has the old name
+    await setSession(user);
+    refreshAll();
     tellTabs('session');
 }
 
@@ -364,6 +374,11 @@ function connectEvents() {
     // Only administrators get this: a list changed that they are not a part of.
     source.addEventListener('foreign-list', ({ data }) => {
         if (state.open?.id === JSON.parse(data).id) refreshOpenList();
+    });
+    // The owner of a visible list, or this account on another device, has a new display name.
+    source.addEventListener('names', () => {
+        loadSession();
+        refreshAll();
     });
     source.addEventListener('error', () => {
         // After network errors the browser reconnects by itself, after HTTP errors it gives up.

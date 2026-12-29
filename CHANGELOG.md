@@ -2,6 +2,13 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.2.0] - 2026-12-29
+
+### Neu
+
+- Anzeigename: Er erscheint in den Listen statt des Benutzernamens und lässt sich in den Einstellungen ändern oder bei der Registrierung angeben. Anmeldung und Einladung laufen weiter über den Benutzernamen
+- Migration `003_display_name.sql` ergänzt eine Spalte in `users`, bestehende Konten erhalten ihren Benutzernamen als Anzeigenamen
+
 ## [1.1.0] - 2026-12-29
 
 ### Neu

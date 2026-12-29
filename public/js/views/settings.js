@@ -1,6 +1,6 @@
 import { api, ApiError } from '../api.js';
 import { h, icon } from '../dom.js';
-import { logout, ownOps, state } from '../store.js';
+import { changeDisplayName, logout, ownOps, state } from '../store.js';
 import { confirmDialog, field, form, toast } from '../ui.js';
 import { installHint } from './install.js';
 
@@ -20,6 +20,18 @@ export function settingsView({ navigate }) {
             button.disabled = false;
         }
     }
+
+    let shown = state.user.displayName;
+    const name = h('input', { name: 'displayName', type: 'text', autocomplete: 'nickname', required: true, maxlength: 50, value: shown });
+    const profile = form({
+        async onsubmit({ displayName }) {
+            await changeDisplayName(displayName);
+            shown = name.value = state.user.displayName;
+            toast('Anzeigename geändert');
+        },
+    },
+    field('Anzeigename', name, 'So sehen dich andere in den Listen. Zum Anmelden brauchst du weiterhin deinen Benutzernamen.'),
+    h('div', {}, h('button', { type: 'submit', class: 'button primary' }, 'Speichern')));
 
     const passwords = form({
         async onsubmit({ currentPassword, newPassword }) {
@@ -41,7 +53,17 @@ export function settingsView({ navigate }) {
             h('section', { class: 'card padded stack' },
                 h('p', {}, 'Angemeldet als ', h('b', {}, state.user.username)),
                 h('div', {}, h('button', { type: 'button', class: 'button', onclick: signOut }, icon('leave'), 'Abmelden'))),
+            h('section', { class: 'card padded stack' }, h('h2', {}, 'Anzeigename ändern'), profile),
             hint,
             h('section', { class: 'card padded stack' }, h('h2', {}, 'Passwort ändern'), passwords)));
-    return { el, title: 'Einstellungen' };
+    return {
+        el,
+        title: 'Einstellungen',
+        update() {
+            // Changed on another device: take it over unless something is being typed.
+            if (!state.user || state.user.displayName === shown) return;
+            if (name.value === shown) name.value = state.user.displayName;
+            shown = state.user.displayName;
+        },
+    };
 }

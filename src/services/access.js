@@ -10,7 +10,7 @@ const CAPABILITIES = {
     read: { write: false, manage: false },
 };
 
-const COLUMNS = `l.id, l.owner_id AS ownerId, u.username AS ownerName, l.name, l.description, l.visibility,
+const COLUMNS = `l.id, l.owner_id AS ownerId, u.display_name AS ownerName, l.name, l.description, l.visibility,
     l.share_token AS shareToken, l.version, l.created_at AS createdAt, l.updated_at AS updatedAt`;
 
 /**

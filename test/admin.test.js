@@ -93,6 +93,18 @@ describe('managing users', () => {
         assert.equal(new Set([...one.users, ...two.users].map((u) => u.id)).size, 63);
     });
 
+    test('users and lists are found by username and display name', async () => {
+        await anna.patch('/api/auth/profile', { displayName: 'Frau Müller' });
+        await anna.createList('Zettel');
+        for (const search of ['anna', 'müller']) {
+            const query = `search=${encodeURIComponent(search)}`;
+            assert.deepEqual((await admin.get(`/api/admin/users?${query}`)).body.users.map((u) => [u.username, u.displayName]), [['anna', 'Frau Müller']]);
+            const { lists } = (await admin.get(`/api/admin/lists?${query}`)).body;
+            assert.ok(lists.some((l) => l.name === 'Zettel' && l.owner === 'Frau Müller' && l.ownerUsername === 'anna'));
+        }
+        await anna.patch('/api/auth/profile', { displayName: 'anna' });
+    });
+
     test('create an account, even if registration is closed', async () => {
         const closed = await startApp({ env: { REGISTRATION_ENABLED: 'false' } });
         const c = closed.client({ jar: admin.jar });

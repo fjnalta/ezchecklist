@@ -21,24 +21,26 @@ class AdminService {
     }
 
     async listUsers(search, page) {
-        const [[{ total }]] = await this.pool.execute('SELECT COUNT(*) AS total FROM users WHERE username LIKE ?', [like(search)]);
+        const where = 'u.username LIKE ? OR u.display_name LIKE ?';
+        const params = [like(search), like(search)];
+        const [[{ total }]] = await this.pool.execute(`SELECT COUNT(*) AS total FROM users u WHERE ${where}`, params);
         const [rows] = await this.pool.execute(
-            `SELECT u.id, u.username, u.is_admin AS isAdmin, u.disabled, u.created_at AS createdAt,
+            `SELECT u.id, u.username, u.display_name AS displayName, u.is_admin AS isAdmin, u.disabled, u.created_at AS createdAt,
                     (SELECT COUNT(*) FROM lists l WHERE l.owner_id = u.id) AS lists
-             FROM users u WHERE u.username LIKE ? ORDER BY u.username, u.id ${pageClause(page)}`,
-            [like(search)],
+             FROM users u WHERE ${where} ORDER BY u.username, u.id ${pageClause(page)}`,
+            params,
         );
         return { total, pageSize: PAGE_SIZE, users: rows.map((r) => ({ ...r, isAdmin: Boolean(r.isAdmin), disabled: Boolean(r.disabled) })) };
     }
 
     async listLists(search, page) {
-        const where = 'l.name LIKE ? OR u.username LIKE ?';
-        const params = [like(search), like(search)];
+        const where = 'l.name LIKE ? OR u.username LIKE ? OR u.display_name LIKE ?';
+        const params = [like(search), like(search), like(search)];
         const [[{ total }]] = await this.pool.execute(
             `SELECT COUNT(*) AS total FROM lists l JOIN users u ON u.id = l.owner_id WHERE ${where}`, params,
         );
         const [rows] = await this.pool.execute(
-            `SELECT l.id, l.name, u.username AS owner, l.visibility, l.updated_at AS updatedAt,
+            `SELECT l.id, l.name, u.display_name AS owner, u.username AS ownerUsername, l.visibility, l.updated_at AS updatedAt,
                     (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id) AS total,
                     (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 1) AS done,
                     (SELECT COUNT(*) FROM list_permissions p WHERE p.list_id = l.id) AS members
@@ -52,7 +54,7 @@ class AdminService {
     /** Works even if registration is disabled. The password is only ever returned here. */
     async createUser(actor, username) {
         const password = newPassword();
-        const user = await this.users.create(username, password);
+        const user = await this.users.create({ username, password });
         this.audit(actor, `Konto "${user.username}" angelegt`);
         return { user, password };
     }

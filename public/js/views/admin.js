@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { h, icon, replace } from '../dom.js';
 import { state } from '../store.js';
-import { confirmDialog, countText, field, form, kind, loading, openDialog, toast } from '../ui.js';
+import { confirmDialog, countText, field, form, fullName, kind, loading, openDialog, toast } from '../ui.js';
 
 const date = (value) => new Date(value).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -11,7 +11,7 @@ export function adminView({ tab }) {
     const users = tab === 'users';
     const results = h('div', {}, loading());
     const search = h('input', {
-        type: 'search', 'aria-label': 'Suchen', placeholder: users ? 'Benutzername suchen' : 'Liste oder Benutzername suchen', maxlength: 100, autocomplete: 'off', autocapitalize: 'none',
+        type: 'search', 'aria-label': 'Suchen', placeholder: users ? 'Name suchen' : 'Liste oder Name suchen', maxlength: 100, autocomplete: 'off', autocapitalize: 'none',
         oninput: () => { clearTimeout(timer); timer = setTimeout(load, 250); },
     });
     let timer;
@@ -59,7 +59,7 @@ export function adminView({ tab }) {
 
 const listRow = (list) => h('li', {}, h('a', { class: 'row-main', href: `/lists/${list.id}` },
     h('b', {}, list.name),
-    h('span', { class: 'soft small' }, `${list.owner} · ${countText(list)} · geändert am ${date(list.updatedAt)}`)),
+    h('span', { class: 'soft small' }, `${fullName(list.owner, list.ownerUsername)} · ${countText(list)} · geändert am ${date(list.updatedAt)}`)),
 kind({ visibility: list.visibility, role: 'owner' }));
 
 function userRow(user, reload) {
@@ -67,7 +67,7 @@ function userRow(user, reload) {
     return h('li', {},
         h('div', { class: 'row-main' },
             h('b', {}, user.username, self && ' (du)'),
-            h('span', { class: 'soft small' }, `${plural(user.lists, 'Liste', 'Listen')} · seit ${date(user.createdAt)}`)),
+            h('span', { class: 'soft small' }, `${user.displayName === user.username ? '' : `${user.displayName} · `}${plural(user.lists, 'Liste', 'Listen')} · seit ${date(user.createdAt)}`)),
         user.isAdmin && h('span', { class: 'tag' }, 'Admin'),
         user.disabled && h('span', { class: 'tag danger' }, 'Gesperrt'),
         !self && h('button', { type: 'button', class: 'icon-button', 'aria-label': `${user.username} verwalten`, onclick: () => manageUser(user, reload) }, icon('edit')));

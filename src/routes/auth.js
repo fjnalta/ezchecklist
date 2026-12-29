@@ -51,10 +51,12 @@ function authRoutes({ users, captcha, store, hub, limit, config }) {
         if (!config.registrationEnabled) {
             throw new HttpError(403, 'REGISTRATION_DISABLED', 'Die Registrierung ist derzeit deaktiviert.');
         }
-        const b = v.body(req, ['username', 'password', 'captchaId', 'captchaAnswer']);
+        const b = v.body(req, ['username', 'displayName', 'password', 'captchaId', 'captchaAnswer']);
         const username = v.username(b.username);
+        // Left empty, the username is shown.
+        const displayName = b.displayName ? v.displayName(b.displayName) : username;
         const password = v.newPassword(b.password, username);
-        const user = await users.register({ username, password, captchaId: b.captchaId, captchaAnswer: b.captchaAnswer });
+        const user = await users.register({ username, displayName, password, captchaId: b.captchaId, captchaAnswer: b.captchaAnswer });
         await startSession(req, user);
         res.status(201).json({ user });
     });
@@ -74,6 +76,13 @@ function authRoutes({ users, captcha, store, hub, limit, config }) {
         hub.closeSession(sid);
         res.clearCookie(name, { path: cookie.path, httpOnly: true, sameSite: 'lax', secure: req.secure });
         res.status(204).end();
+    });
+
+    router.patch('/auth/profile', requireUser, async (req, res) => {
+        const displayName = v.displayName(v.body(req, ['displayName']).displayName);
+        await users.setDisplayName(req.user.id, displayName);
+        await hub.nameChanged(req.user.id);
+        res.json({ user: { ...req.user, displayName } });
     });
 
     router.post('/auth/password', requireUser, limit.password, async (req, res) => {

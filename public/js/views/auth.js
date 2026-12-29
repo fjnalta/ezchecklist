@@ -36,9 +36,9 @@ export function registerView({ navigate, next }) {
     const el = h('div', { class: 'form-page stack' },
         h('h1', {}, 'Konto anlegen'),
         form({
-            async onsubmit({ username: name, password, captchaAnswer }) {
+            async onsubmit({ username: name, displayName, password, captchaAnswer }) {
                 try {
-                    await authenticate('register', { username: name, password, captchaId: captcha.id(), captchaAnswer });
+                    await authenticate('register', { username: name, displayName, password, captchaId: captcha.id(), captchaAnswer });
                 } catch (err) {
                     if (err.code === 'CAPTCHA_EXPIRED') captcha.load();
                     throw err;
@@ -46,7 +46,8 @@ export function registerView({ navigate, next }) {
                 navigate(next, { replace: true });
             },
         },
-        field('Benutzername', username(), 'Damit können dich andere zu Listen einladen.'),
+        field('Benutzername', username(), 'Damit meldest du dich an, und andere können dich damit zu Listen einladen.'),
+        field('Anzeigename (optional)', h('input', { name: 'displayName', type: 'text', autocomplete: 'nickname', maxlength: 50 }), 'So sehen dich andere in den Listen. Ohne Angabe ist es der Benutzername.'),
         field('Passwort', h('input', { name: 'password', type: 'password', autocomplete: 'new-password', required: true, maxlength: 128 }), 'Mindestens 10 Zeichen.'),
         captcha.el,
         h('button', { type: 'submit', class: 'button primary wide' }, 'Konto anlegen')),

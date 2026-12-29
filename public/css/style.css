@@ -603,6 +603,7 @@ dialog[open] { animation: rise .18s ease-out; }
 .member { display: flex; align-items: center; gap: 8px; padding-block: 6px; }
 .member + .member { border-top: 1px solid var(--line); }
 .member > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
+.member > span > span { display: block; font-weight: 400; }
 .member select { width: 132px; }
 
 /* --- Welcome page --- */

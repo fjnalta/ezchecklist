@@ -24,7 +24,7 @@ function present(list, role) {
         updatedAt: list.updatedAt,
     };
     if (role === 'owner' || role === 'admin') result.shareToken = list.shareToken;
-    // Login names are not shown to anonymous holders of a share link.
+    // Names are not shown to anonymous holders of a share link.
     if (role !== 'link') result.owner = list.ownerName;
     return result;
 }
@@ -37,7 +37,7 @@ class ListService {
 
     async overview(userId) {
         const [rows] = await this.pool.execute(
-            `SELECT l.id, l.owner_id AS ownerId, u.username AS ownerName, l.name, l.description, l.visibility,
+            `SELECT l.id, l.owner_id AS ownerId, u.display_name AS ownerName, l.name, l.description, l.visibility,
                     l.share_token AS shareToken, l.version, l.created_at AS createdAt, l.updated_at AS updatedAt,
                     IF(l.owner_id = ?, 'owner', p.role) AS role,
                     (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id) AS total,
@@ -136,8 +136,8 @@ class ListService {
     async members(ref) {
         await requireList(this.pool, ref, 'manage');
         const [rows] = await this.pool.execute(
-            `SELECT u.id, u.username, p.role FROM list_permissions p JOIN users u ON u.id = p.user_id
-             WHERE p.list_id = ? ORDER BY u.username`,
+            `SELECT u.id, u.username, u.display_name AS displayName, p.role FROM list_permissions p JOIN users u ON u.id = p.user_id
+             WHERE p.list_id = ? ORDER BY u.display_name, u.username`,
             [ref.listId],
         );
         return rows;

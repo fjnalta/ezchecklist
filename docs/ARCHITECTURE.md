@@ -74,6 +74,8 @@ Listen anlegen, umbenennen und teilen erfordert eine Verbindung. Die Eingaben bl
 
 Name, Beschreibung, Rechte und Löschen bleiben beim Eigentümer und bei Admins. Eingeladene haben sofort Zugriff und können eine Liste selbst verlassen.
 
+In Listen erscheint der frei wählbare Anzeigename, der Benutzername dient nur zum Anmelden und Einladen. Anzeigenamen sind nicht eindeutig. Deshalb steht dort, wo jemand Rechte vergibt (Teilen-Dialog, Verwaltung), bei abweichendem Anzeigenamen zusätzlich der Benutzername.
+
 ## Verwaltung
 
 - Admin wird man nur über die Kommandozeile oder durch einen anderen Admin, nie durch die Registrierung. Sonst könnte auf einem frisch veröffentlichten Server eine fremde Person schneller sein.

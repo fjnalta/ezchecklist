@@ -136,6 +136,9 @@ export function kind(list) {
     return h('span', { class: 'kind' }, icon(name), h('span', {}, foreign ? `von ${list.owner}` : label));
 }
 
+/** Display names are not unique, so the username is added wherever people are told apart. */
+export const fullName = (displayName, username) => (displayName === username ? username : `${displayName} (${username})`);
+
 export function countText({ total, done }) {
     if (!total) return 'Noch leer';
     if (done === total) return 'Alles erledigt';

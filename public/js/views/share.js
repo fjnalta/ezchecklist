@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { h, icon, replace } from '../dom.js';
 import { setOpenList, state } from '../store.js';
-import { confirmDialog, field, form, openDialog, toast } from '../ui.js';
+import { confirmDialog, field, form, fullName, openDialog, toast } from '../ui.js';
 import { kindChoice } from './overview.js';
 
 const ROLES = [['write', 'Bearbeiten'], ['read', 'Nur ansehen']];
@@ -42,9 +42,9 @@ export function shareDialog() {
     async function loadMembers(result) {
         const { members: entries } = result ?? await api('GET', `${base}/members`);
         replace(members, entries.length
-            ? h('ul', {}, entries.map((m) => h('li', { class: 'member' }, h('span', {}, m.username),
+            ? h('ul', {}, entries.map((m) => h('li', { class: 'member' }, h('span', {}, m.displayName, m.displayName !== m.username && h('span', { class: 'soft small' }, m.username)),
                 roleSelect(m.role, {
-                    'aria-label': `Berechtigung von ${m.username}`,
+                    'aria-label': `Berechtigung von ${fullName(m.displayName, m.username)}`,
                     onchange: (e) => guarded(async () => {
                         try {
                             await loadMembers(await api('PATCH', `${base}/members/${m.id}`, { role: e.target.value }));
@@ -55,7 +55,7 @@ export function shareDialog() {
                     }),
                 }),
                 h('button', {
-                    type: 'button', class: 'icon-button', 'aria-label': `${m.username} entfernen`,
+                    type: 'button', class: 'icon-button', 'aria-label': `${fullName(m.displayName, m.username)} entfernen`,
                     onclick: () => guarded(async () => { await api('DELETE', `${base}/members/${m.id}`); await loadMembers(); }),
                 }, icon('close')))))
             : h('p', { class: 'soft small' }, 'Noch niemand eingeladen.'));
@@ -90,12 +90,14 @@ export function shareDialog() {
 
     const invite = form({
         async onsubmit({ username, role }) {
-            await loadMembers(await api('POST', `${base}/members`, { username, role }));
+            const result = await api('POST', `${base}/members`, { username, role });
+            await loadMembers(result);
             // The first invitation turns a private list into a shared one.
             if (list()?.visibility === 'private') setOpenList((await api('GET', base)).list);
             invite.reset();
             render();
-            toast(`${username.trim()} hat jetzt Zugriff`);
+            const added = result.members.find((m) => m.username.toLowerCase() === username.trim().toLowerCase());
+            toast(`${added?.displayName ?? username.trim()} hat jetzt Zugriff`);
         },
     },
     field('Person einladen', h('div', { class: 'invite-row' },

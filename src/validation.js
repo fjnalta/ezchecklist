@@ -63,6 +63,15 @@ function username(value) {
     return value.trim();
 }
 
+/** Shown to other people, so it must contain something visible. */
+function displayName(value) {
+    const s = requiredText(value, { field: 'displayName', label: 'Der Anzeigename', max: 50 });
+    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(s)) {
+        throw badRequest('INVALID_INPUT', 'Der Anzeigename braucht mindestens ein sichtbares Zeichen.', { field: 'displayName' });
+    }
+    return s;
+}
+
 function newPassword(value, user, field = 'password') {
     if (typeof value !== 'string' || length(value) < 10) {
         throw badRequest('INVALID_INPUT', 'Das Passwort muss mindestens 10 Zeichen lang sein.', { field });
@@ -111,5 +120,5 @@ const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 const isToken = (v) => typeof v === 'string' && TOKEN.test(v);
 
 module.exports = {
-    body, listName, listDescription, itemName, itemQuantity, username, newPassword, oneOf, boolean, uuid, search, page, isUuid, isToken,
+    body, listName, listDescription, itemName, itemQuantity, username, displayName, newPassword, oneOf, boolean, uuid, search, page, isUuid, isToken,
 };

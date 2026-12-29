@@ -81,6 +81,27 @@ class RealtimeHub {
         }
     }
 
+    /**
+     * Call after somebody changed their display name. Lists show the name of
+     * their owner, so the other devices of this person and everybody who sees
+     * one of their lists refetch what they show.
+     */
+    async nameChanged(userId) {
+        try {
+            const [rows] = await this.pool.execute(
+                `SELECT DISTINCT p.user_id AS id FROM list_permissions p
+                 JOIN lists l ON l.id = p.list_id WHERE l.owner_id = ?`,
+                [userId],
+            );
+            const users = new Set([userId, ...rows.map((r) => r.id)]);
+            for (const c of [...this.connections]) {
+                if (c.isAdmin || users.has(c.userId)) this.send(c, 'names', {});
+            }
+        } catch (err) {
+            this.log.error('Echtzeit-Benachrichtigung fehlgeschlagen:', err);
+        }
+    }
+
     closeSession(sessionId) {
         for (const c of [...this.connections]) if (c.sessionId === sessionId) c.res.end();
     }

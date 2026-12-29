@@ -2,7 +2,7 @@
 
 const { test, before, after, beforeEach, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { resetDatabase, startApp, randomUUID } = require('./helper');
+const { resetDatabase, startApp, randomUUID, CAPTCHA, PASSWORD } = require('./helper');
 
 let app;
 const c = {};
@@ -224,7 +224,7 @@ describe('public share links', () => {
         const seen = (await c.guest.get(base)).body.list;
         assert.equal(seen.role, 'link');
         assert.equal('shareToken' in seen, false);
-        assert.equal('owner' in seen, false, 'login names stay private');
+        assert.equal('owner' in seen, false, 'names stay private');
         assert.equal(seen.items[0].done, true);
         assert.equal((await c.guest.delete(`${base}/items/${item.id}`)).status, 200);
     });
@@ -259,5 +259,56 @@ describe('public share links', () => {
         assert.equal((await c.guest.get(`/api/shared/${rotated.shareToken}`)).status, 404);
         const again = (await c.owner.patch(`/api/lists/${list.id}`, { visibility: 'public' })).body.list;
         assert.notEqual(again.shareToken, rotated.shareToken, 'old links never come back to life');
+    });
+});
+
+describe('display names', () => {
+    const rename = (client, displayName) => client.patch('/api/auth/profile', { displayName });
+
+    test('new accounts choose one or get their username, the login still uses the username', async () => {
+        const register = async (body) => {
+            const guest = app.client();
+            const { id } = (await guest.get('/api/captcha')).body;
+            return guest.post('/api/auth/register', { password: PASSWORD, captchaId: id, captchaAnswer: CAPTCHA, ...body });
+        };
+        assert.equal((await register({ username: 'plain', displayName: '' })).body.user.displayName, 'plain');
+        const { user } = (await register({ username: 'fancy', displayName: '  Jörg   der Große 🦥 ' })).body;
+        assert.deepEqual([user.username, user.displayName], ['fancy', 'Jörg der Große 🦥']);
+        assert.equal((await register({ username: 'other', displayName: 'x'.repeat(51) })).body.error.field, 'displayName');
+        const login = (username) => app.client().post('/api/auth/login', { username, password: PASSWORD });
+        assert.equal((await login('fancy')).body.user.displayName, user.displayName);
+        assert.equal((await login(user.displayName)).status, 401);
+    });
+
+    test('a new name shows up in lists and members, but not for guests', async () => {
+        const { list, base } = await sharedList();
+        const res = await rename(c.owner, 'Die Chefin');
+        assert.equal(res.status, 200);
+        assert.deepEqual([res.body.user.username, res.body.user.displayName], ['owner', 'Die Chefin']);
+        await rename(c.reader, 'Die Chefin'); // not unique on purpose
+        try {
+            assert.equal((await c.owner.get('/api/session')).body.user.displayName, 'Die Chefin');
+            const seen = await c.writer.get(base);
+            assert.equal(seen.body.list.owner, 'Die Chefin');
+            assert.ok(!seen.text.includes('"owner":"owner"'), 'the login name stays hidden');
+            assert.equal((await c.writer.get('/api/lists')).body.lists.find((l) => l.id === list.id).owner, 'Die Chefin');
+            const { members } = (await c.owner.get(`${base}/members`)).body;
+            assert.deepEqual(members.map((m) => [m.displayName, m.username]), [['Die Chefin', 'reader'], ['writer', 'writer']]);
+            const { shareToken } = (await c.owner.patch(base, { visibility: 'public' })).body.list;
+            assert.ok(!(await c.guest.get(`/api/shared/${shareToken}`)).text.includes('Chefin'));
+        } finally {
+            await rename(c.owner, 'owner');
+            await rename(c.reader, 'reader');
+        }
+    });
+
+    test('invalid names are refused, only the own account can be changed', async () => {
+        for (const name of ['', '   ', 'x'.repeat(51), 'a\u202eb', '\u200b\u200b', 5, null, undefined, ['x']]) {
+            const { status, body } = await rename(c.owner, name);
+            assert.deepEqual([status, body.error.field], [400, 'displayName'], JSON.stringify(name));
+        }
+        assert.equal((await c.owner.patch('/api/auth/profile', { displayName: 'x', username: 'y' })).status, 400);
+        assert.equal((await rename(c.guest, 'x')).status, 401);
+        assert.equal((await c.owner.get('/api/session')).body.user.displayName, 'owner');
     });
 });

@@ -15,38 +15,38 @@ class UserService {
         this.dummyHash = argon2.hash(crypto.randomBytes(16), ARGON);
     }
 
-    async register({ username, password, captchaId, captchaAnswer }) {
+    async register({ username, displayName, password, captchaId, captchaAnswer }) {
         await this.captcha.verify(captchaId, captchaAnswer);
         const [taken] = await this.pool.execute('SELECT 1 FROM users WHERE username = ?', [username]);
         if (taken.length) throw usernameTaken();
 
-        return this.create(username, password, (conn) => this.captcha.consume(conn, captchaId));
+        return this.create({ username, displayName, password }, (conn) => this.captcha.consume(conn, captchaId));
     }
 
     /** within(conn) runs in the same transaction and can prevent the creation by throwing. */
-    async create(username, password, within = async () => {}) {
+    async create({ username, displayName = username, password }, within = async () => {}) {
         const id = crypto.randomUUID();
         const passwordHash = await argon2.hash(password, ARGON);
         try {
             await withTransaction(this.pool, async (conn) => {
                 await within(conn);
                 await conn.execute(
-                    'INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
-                    [id, username, passwordHash],
+                    'INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))',
+                    [id, username, displayName, passwordHash],
                 );
             });
         } catch (err) {
             if (err.code === 'ER_DUP_ENTRY') throw usernameTaken();
             throw err;
         }
-        return present({ id, username });
+        return present({ id, username, display_name: displayName });
     }
 
     async authenticate(username, password) {
         const valid = typeof username === 'string' && username.length <= 64
             && typeof password === 'string' && password.length <= 256;
         const [rows] = valid
-            ? await this.pool.execute('SELECT id, username, password_hash, is_admin, disabled FROM users WHERE username = ?', [username.trim()])
+            ? await this.pool.execute('SELECT id, username, display_name, password_hash, is_admin, disabled FROM users WHERE username = ?', [username.trim()])
             : [[]];
         const user = rows[0];
         const ok = await argon2.verify(user ? user.password_hash : await this.dummyHash, valid ? password : '');
@@ -61,8 +61,12 @@ class UserService {
 
     /** Used for every request, so locking an account takes effect immediately. */
     async findActive(id) {
-        const [rows] = await this.pool.execute('SELECT id, username, is_admin FROM users WHERE id = ? AND disabled = 0', [id]);
+        const [rows] = await this.pool.execute('SELECT id, username, display_name, is_admin FROM users WHERE id = ? AND disabled = 0', [id]);
         return rows.length ? present(rows[0]) : null;
+    }
+
+    async setDisplayName(id, displayName) {
+        await this.pool.execute('UPDATE users SET display_name = ? WHERE id = ?', [displayName, id]);
     }
 
     async setPassword(id, password) {
@@ -70,7 +74,7 @@ class UserService {
     }
 }
 
-const present = (row) => ({ id: row.id, username: row.username, isAdmin: Boolean(row.is_admin) });
+const present = (row) => ({ id: row.id, username: row.username, displayName: row.display_name, isAdmin: Boolean(row.is_admin) });
 
 const usernameTaken = () => conflict('USERNAME_TAKEN', 'Dieser Benutzername ist bereits vergeben.', { field: 'username' });
 

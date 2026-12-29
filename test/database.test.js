@@ -117,8 +117,8 @@ test('updating from version 1.0.0 keeps all accounts and grants no rights', asyn
         await resetDatabase({ dir });
         await app.pool.query("INSERT INTO users (id, username, password_hash, created_at) VALUES (UUID(), 'keeper', 'x', NOW())");
         assert.ok((await migrate(db, { log: silent })).includes('002_admin.sql'));
-        const [[user]] = await app.pool.query('SELECT username, is_admin, disabled FROM users');
-        assert.deepEqual({ ...user }, { username: 'keeper', is_admin: 0, disabled: 0 });
+        const [[user]] = await app.pool.query('SELECT username, display_name, is_admin, disabled FROM users');
+        assert.deepEqual({ ...user }, { username: 'keeper', display_name: 'keeper', is_admin: 0, disabled: 0 });
     } finally {
         fs.rmSync(dir, { recursive: true });
     }

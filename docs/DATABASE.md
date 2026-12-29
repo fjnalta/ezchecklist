@@ -15,7 +15,7 @@ IDs sind zufällige UUIDs. IDs von Einträgen vergibt der Client, damit Einträg
 
 ## Tabellen
 
-**users**: `id`, `username` (eindeutig, ohne Unterscheidung von Groß- und Kleinschreibung), `password_hash` (Argon2id), `created_at`, `is_admin`, `disabled` (gesperrt)
+**users**: `id`, `username` (eindeutig, ohne Unterscheidung von Groß- und Kleinschreibung; für Anmeldung und Einladung), `display_name` (sichtbarer Name, nicht eindeutig, Standardwert ist `username`), `password_hash` (Argon2id), `created_at`, `is_admin`, `disabled` (gesperrt)
 
 **lists**
 
@@ -59,7 +59,7 @@ Beim Start führt die App alle Dateien aus `src/migrations` aus, die noch nicht 
 
 Neue Änderung:
 
-1. Datei mit der nächsten Nummer anlegen, z. B. `003_item_category.sql`.
+1. Datei mit der nächsten Nummer anlegen, z. B. `004_item_category.sql`.
 2. Nur ergänzen (`ADD COLUMN ... NULL`, `CREATE TABLE`), keine Daten löschen.
 3. Ausgelieferte Dateien nie mehr ändern.
 

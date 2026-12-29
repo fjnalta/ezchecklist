@@ -82,12 +82,12 @@ function render() {
 
 let navFor;
 function renderNav() {
-    const signature = `${state.user?.username}|${state.user?.isAdmin}|${location.pathname}`;
+    const signature = `${state.user?.displayName}|${state.user?.isAdmin}|${location.pathname}`;
     if (signature === navFor) return;
     navFor = signature;
     replace(nav,
         state.user?.isAdmin && h('a', { href: '/admin', 'aria-current': location.pathname.startsWith('/admin') ? 'page' : null, 'aria-label': 'Verwaltung' }, icon('shield'), h('span', { class: 'wide-only' }, 'Verwaltung')),
-        state.user ? h('a', { href: '/settings', 'aria-current': location.pathname === '/settings' ? 'page' : null, title: 'Einstellungen' }, icon('user'), h('span', {}, state.user.username))
+        state.user ? h('a', { href: '/settings', 'aria-current': location.pathname === '/settings' ? 'page' : null, title: 'Einstellungen' }, icon('user'), h('span', {}, state.user.displayName))
         : location.pathname !== '/login' && h('a', { href: '/login' }, 'Anmelden'));
 }
 
