@@ -229,6 +229,31 @@ describe('who checked an item off', () => {
         assert.equal((await c.owner.patch(url, { done: true })).body.item.doneBy, 'owner');
     });
 
+    test('resetting is recorded the same way, until the item is checked off again', async () => {
+        const { base, item } = await sharedList();
+        const url = `${base}/items/${item.id}`;
+        const last = ({ body }) => [body.item.doneBy, body.item.doneAt !== null, body.item.resetBy, body.item.resetByGuest, body.item.resetAt !== null];
+        assert.deepEqual([item.resetBy, item.resetByGuest, item.resetAt], [null, false, null], 'a new item has not been reset');
+        assert.equal((await c.owner.patch(url, { done: false })).body.item.resetAt, null, 'nothing to reset');
+        await c.owner.patch(url, { done: true });
+        assert.deepEqual(last(await c.writer.patch(url, { done: false })), [null, false, 'writer', false, true]);
+        await c.owner.patch(url, { done: false });
+        assert.deepEqual(last(await c.owner.patch(url, { quantity: '2 l' })), [null, false, 'writer', false, true], 'editing and repeating change nothing');
+        assert.deepEqual(last(await c.owner.patch(url, { done: true })), ['owner', true, null, false, false]);
+        const resetAt = '2026-01-02T03:04:05.678Z';
+        assert.equal((await c.owner.patch(url, { done: false, resetAt })).body.item.resetAt, resetAt);
+        assert.equal((await c.owner.patch(url, { done: false, resetAt: 'yesterday' })).status, 400);
+        assert.equal((await c.owner.patch(url, { done: true, resetBy: 'writer' })).status, 400);
+
+        const { shareToken } = (await c.owner.patch(base, { visibility: 'public' })).body.list;
+        const shared = `/api/shared/${shareToken}/items/${item.id}`;
+        const seen = await c.guest.patch(shared, { quantity: '3 l' });
+        assert.ok(!('resetBy' in seen.body.item) && seen.body.item.resetAt === resetAt, 'guests see no names');
+        await c.guest.patch(shared, { done: true });
+        await c.guest.patch(shared, { done: false });
+        assert.deepEqual(last(await c.owner.patch(url, { quantity: '4 l' })), [null, false, null, true, true]);
+    });
+
     test('the time is that of the device, but never in the future', async () => {
         const { base, item } = await sharedList();
         const url = `${base}/items/${item.id}`;

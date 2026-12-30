@@ -55,7 +55,11 @@ export function listView({ navigate, ref, openShare }) {
                     }),
                     onStep: (direction) => step(current, direction),
                 }),
-                onToggle: (value) => change(current, { type: 'update', changes: { done: value } }),
+                onToggle: (value) => {
+                    if (value) { change(current, { type: 'update', changes: { done: true } }); return; }
+                    row.update(current); // stays checked until the user has confirmed
+                    reset(current);
+                },
                 onEdit: () => editItem(current),
             });
             rows.set(row.el, (item) => { current = item; row.update(item); });
@@ -202,6 +206,14 @@ export function listView({ navigate, ref, openShare }) {
     }
 
     const groupOptions = (selected) => [{ id: '', name: 'Ohne Gruppe' }, ...groups()].map((g) => h('option', { value: g.id, selected: g.id === (selected ?? '') }, g.name));
+
+    /** Asks first: an accidental tap would discard who checked the item off. */
+    async function reset(item) {
+        if (!(await confirmDialog('Eintrag zurücksetzen?', `„${item.name}“ ist dann wieder offen.`, 'Zurücksetzen', { danger: false }))) return;
+        // Somebody else may have reset or deleted it while the dialog was open.
+        const now = visibleItems().find((i) => i.id === item.id);
+        if (now?.done) await change(now, { type: 'update', changes: { done: false } });
+    }
 
     /** Usually changes one item, see moveItem(). */
     async function move(item, groupId, beforeId) {

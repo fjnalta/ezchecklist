@@ -2,6 +2,17 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [1.5.0] - 2026-12-30
+
+### Added
+
+- Items that were checked off and opened again show who reset them and when, with the same rules as for checking off
+- Migration `006_reset_by.sql` adds three columns to `list_items`
+
+### Changed
+
+- Resetting a checked off item has to be confirmed
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

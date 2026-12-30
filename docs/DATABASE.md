@@ -11,7 +11,7 @@ erDiagram
     lists ||--o{ list_groups : "is structured by"
     list_groups |o--o{ list_items : groups
     lists ||--o{ list_permissions : grants
-    users |o--o{ list_items : "checks off"
+    users |o--o{ list_items : "checks off, resets"
 ```
 
 IDs are random UUIDs. The client assigns the IDs of items, so that items can be created offline and safely sent more than once.
@@ -34,7 +34,7 @@ IDs are random UUIDs. The client assigns the IDs of items, so that items can be 
 
 **list_groups**: `id`, `list_id`, `name`, `position`
 
-**list_items**: `id`, `list_id`, `group_id` (`NULL` without a group), `position` (order within the group, see [ARCHITECTURE](ARCHITECTURE.md#collaboration)), `name`, `quantity` (optional, free text such as "2 kg"), `done`, `done_by` (who checked it off, `NULL` if open, a guest or unknown), `done_by_guest` (checked off through a share link), `done_at` (when, `NULL` if open or unknown), `created_at`, `updated_at`
+**list_items**: `id`, `list_id`, `group_id` (`NULL` without a group), `position` (order within the group, see [ARCHITECTURE](ARCHITECTURE.md#collaboration)), `name`, `quantity` (optional, free text such as "2 kg"), `done`, `done_by` (who checked it off, `NULL` if open, a guest or unknown), `done_by_guest` (checked off through a share link), `done_at` (when, `NULL` if open or unknown), `reset_by`, `reset_by_guest`, `reset_at` (the same for opening it again, empty while the item is checked off), `created_at`, `updated_at`
 
 **list_permissions**: `list_id` and `user_id` (composite primary key), `role` (`read` or `write`), `created_at`
 
@@ -44,7 +44,7 @@ IDs are random UUIDs. The client assigns the IDs of items, so that items can be 
 
 **schema_migrations**: `name`, `applied_at`
 
-When a user or a list is deleted, MySQL removes all dependent rows through foreign keys with `ON DELETE CASCADE`. When a group is deleted, its items stay without a group (`ON DELETE SET NULL`). In the same way, items that a deleted user checked off in lists of others stay without a name. The app deletes expired sessions and CAPTCHAs every 15 minutes.
+When a user or a list is deleted, MySQL removes all dependent rows through foreign keys with `ON DELETE CASCADE`. When a group is deleted, its items stay without a group (`ON DELETE SET NULL`). In the same way, items that a deleted user checked off or reset in lists of others stay without a name. The app deletes expired sessions and CAPTCHAs every 15 minutes.
 
 ## Indexes
 
@@ -65,7 +65,7 @@ On startup, the app runs all files from `src/migrations` that are not yet listed
 
 To make a change:
 
-1. Create a file with the next number, e.g. `006_item_note.sql`.
+1. Create a file with the next number, e.g. `007_item_note.sql`.
 2. Only add things (`ADD COLUMN ... NULL`, `CREATE TABLE`), never delete data.
 3. Never change files that have been released.
 

@@ -449,7 +449,7 @@ textarea { resize: vertical; min-height: 84px; }
     touch-action: manipulation;
 }
 .item .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.item .done-by { display: block; color: var(--ink-soft); font-size: .875rem; line-height: 1.35; }
+.item .history { display: block; color: var(--ink-soft); font-size: .875rem; line-height: 1.35; }
 .item .quantity {
     max-width: 40%;
     overflow-wrap: anywhere;

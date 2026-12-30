@@ -81,6 +81,10 @@ async function add(page, name, quantity = '') {
     await waitForItem(page, name);
 }
 const toggle = (page, name) => page.evaluate((n) => [...document.querySelectorAll('.item')].find((i) => i.querySelector('.name').textContent === n).querySelector('input').click(), name);
+async function reset(page, name) {
+    await toggle(page, name);
+    await clickButton(page, 'Zurücksetzen');
+}
 async function edit(page, name, field, value) {
     await page.click(`button[aria-label="${name} bearbeiten"]`);
     await page.$eval(`dialog input[name=${field}]`, (el, v) => { el.value = v; }, value);
@@ -295,7 +299,7 @@ test('items can be grouped and moved with finger, mouse and keyboard, live and o
     // Checked off items come back to their place, the dialog changes the group as well.
     await toggle(ben, 'Butter');
     await waitForItem(anna, 'Butter', 'Erledigte');
-    await toggle(anna, 'Butter');
+    await reset(anna, 'Butter');
     await waitForBoard(ben, { '': [], Obst: ['Birnen', 'Äpfel'], Kühlregal: ['Butter', 'Milch'] });
     await ben.click('button[aria-label="Butter bearbeiten"]');
     await ben.select('dialog select[name=group]', '');
@@ -442,6 +446,22 @@ test('share link: guests can edit without an account', async () => {
     await toggle(owner, 'Luftballons');
     await waitForText(owner, 'Abgehakt von anna · ');
     await waitForText(guest, 'Abgehakt · ');
+
+    // Nothing happens without confirming
+    await toggle(guest, 'Kuchen');
+    await waitForText(guest, 'Eintrag zurücksetzen?');
+    await clickButton(guest, 'Abbrechen');
+    await guest.waitForFunction(() => !document.querySelector('dialog'));
+    assert.deepEqual((await names(guest, 'Erledigte')).toSorted(), ['Kuchen', 'Luftballons']);
+    assert.ok(await guest.$$eval('.item input', (boxes) => boxes.every((b) => b.checked)), 'still checked');
+    await reset(guest, 'Kuchen');
+    for (const page of [guest, owner]) {
+        await waitForItem(page, 'Kuchen');
+        await waitForText(page, 'Zurückgesetzt von Gast · ');
+    }
+    await reset(owner, 'Luftballons');
+    await waitForText(owner, 'Zurückgesetzt von anna · ');
+    await waitForText(guest, 'Zurückgesetzt · ');
     assert.ok(!(await guest.evaluate(() => document.body.innerText)).includes('anna'), 'guests see no names');
 
     await owner.api.patch(`/api/lists/${list.id}`, { visibility: 'private' });

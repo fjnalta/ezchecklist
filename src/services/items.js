@@ -5,10 +5,12 @@ const { writeList } = require('./write');
 
 const MAX_ITEMS_PER_LIST = 1000;
 const SELECT = `SELECT i.id, i.list_id AS listId, i.group_id AS groupId, i.position, i.name, i.quantity, i.done,
-    i.done_by AS doneById, u.display_name AS doneByName, i.done_by_guest AS doneByGuest, i.done_at AS doneAt, i.created_at AS createdAt, i.updated_at AS updatedAt
-    FROM list_items i LEFT JOIN users u ON u.id = i.done_by`;
+    i.done_by AS doneById, d.display_name AS doneByName, i.done_by_guest AS doneByGuest, i.done_at AS doneAt,
+    i.reset_by AS resetById, r.display_name AS resetByName, i.reset_by_guest AS resetByGuest, i.reset_at AS resetAt,
+    i.created_at AS createdAt, i.updated_at AS updatedAt
+    FROM list_items i LEFT JOIN users d ON d.id = i.done_by LEFT JOIN users r ON r.id = i.reset_by`;
 
-/** doneBy is missing for share links: names are not shown to anonymous holders of a link. */
+/** doneBy and resetBy are missing for share links: names are not shown to anonymous holders of a link. */
 const present = (row, ref) => ({
     id: row.id,
     groupId: row.groupId,
@@ -16,9 +18,11 @@ const present = (row, ref) => ({
     name: row.name,
     quantity: row.quantity,
     done: Boolean(row.done),
-    ...(ref.token === undefined && { doneBy: row.doneByName }),
+    ...(ref.token === undefined && { doneBy: row.doneByName, resetBy: row.resetByName }),
     doneByGuest: Boolean(row.doneByGuest),
     doneAt: row.doneAt,
+    resetByGuest: Boolean(row.resetByGuest),
+    resetAt: row.resetAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
 });
@@ -83,10 +87,11 @@ class ItemService {
      * same item are merged. expected holds the values the user was looking at
      * while editing. If someone else changed the same field in the meantime,
      * nothing is overwritten and a conflict is reported instead. For checking
-     * off and moving the last change simply wins. doneAt is the time at which the
-     * item was checked off on the device, which may have been offline.
+     * off and moving the last change simply wins. toggledAt is the time at
+     * which the item was checked off or reset on the device, which may have been
+     * offline.
      */
-    async update(ref, itemId, changes, { expected = {}, doneAt = new Date() } = {}) {
+    async update(ref, itemId, changes, { expected = {}, toggledAt = new Date() } = {}) {
         const { item, version } = await writeList(this.pool, this.hub, ref, async (conn, list) => {
             const current = await this.find(conn, itemId);
             if (!current || current.listId !== list.id) throw itemNotFound();
@@ -109,13 +114,19 @@ class ItemService {
             if (Object.keys(next).every((field) => next[field] === before[field])) {
                 return { item: present(current, ref), unchanged: true };
             }
-            // Only whoever really checks the item off counts, not somebody who edits or moves it later.
-            let by = [current.doneById, current.doneByGuest, current.doneAt];
-            if (next.done !== before.done) by = next.done ? [ref.userId ?? null, ref.token === undefined ? 0 : 1, doneAt] : [null, 0, null];
+            // Only whoever really checks the item off or resets it counts, not somebody who edits or moves it later.
+            let doneBy = [current.doneById, current.doneByGuest, current.doneAt];
+            let resetBy = [current.resetById, current.resetByGuest, current.resetAt];
+            if (next.done !== before.done) {
+                const nobody = [null, 0, null];
+                const actor = [ref.userId ?? null, ref.token === undefined ? 0 : 1, toggledAt];
+                [doneBy, resetBy] = next.done ? [actor, nobody] : [nobody, actor];
+            }
             await conn.execute(
                 `UPDATE list_items SET group_id = ?, position = ?, name = ?, quantity = ?, done = ?,
-                        done_by = ?, done_by_guest = ?, done_at = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-                [next.groupId, next.position, next.name, next.quantity, next.done ? 1 : 0, ...by, itemId],
+                        done_by = ?, done_by_guest = ?, done_at = ?,
+                        reset_by = ?, reset_by_guest = ?, reset_at = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
+                [next.groupId, next.position, next.name, next.quantity, next.done ? 1 : 0, ...doneBy, ...resetBy, itemId],
             );
             return { item: present(await this.find(conn, itemId), ref) };
         });

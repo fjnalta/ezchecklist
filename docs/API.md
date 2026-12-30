@@ -66,7 +66,7 @@ Switching to `private` while there are members results in 409 `HAS_MEMBERS` unti
 | Request | Body | Response |
 |---|---|---|
 | `POST /api/lists/:id/items` | `id` (UUID), `name`, `quantity?`, `done?`, `groupId?`, `position?` | 201, or 200 when repeated, `{ item, version }` |
-| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `doneAt?`, `groupId?`, `position?`, `expected?` | `{ item, version }` |
+| `PATCH /api/lists/:id/items/:itemId` | `name?`, `quantity?`, `done?`, `doneAt?`, `resetAt?`, `groupId?`, `position?`, `expected?` | `{ item, version }` |
 | `DELETE /api/lists/:id/items/:itemId` | | `{ version }`, even if the item is already gone |
 
 All three require write permission and can be repeated safely.
@@ -81,7 +81,9 @@ Three fields tell who checked an item off and when. The server sets them when `d
 - `doneByGuest`: `true` if it happened through a share link
 - `doneAt`: time, `null` if unknown (items created with `done: true`, which is how a deletion is undone, or checked off before version 1.4.0)
 
-Only `doneAt` can be sent along with `done: true`, as ISO 8601 in UTC, so that items checked off offline get the right time. Without it, or if it is in the future, the current time is used.
+`resetBy`, `resetByGuest` and `resetAt` tell the same about opening the item again. They are set when `done` changes from `true` to `false` and cleared when it is checked off again.
+
+Only the time can be sent along, `doneAt` with `done: true` and `resetAt` with `done: false`, as ISO 8601 in UTC, so that changes made offline get the right time. Without it, or if it is in the future, the current time is used.
 
 ## Groups
 
@@ -127,7 +129,7 @@ data: {"id":"90efe11c-…","version":7}
 
 `list` only reports that something has changed; the client fetches the content through the API. `version: null` means that the list no longer exists. For lists they are not part of, administrators receive the event `foreign-list` with the same content instead.
 
-`names` (without content) means that a display name has changed. It is sent to the person's own devices, to all members of their lists, to everybody with access to a list on which they checked something off, and to administrators.
+`names` (without content) means that a display name has changed. It is sent to the person's own devices, to all members of their lists, to everybody with access to a list on which they checked something off or reset it, and to administrators.
 
 ## Health
 

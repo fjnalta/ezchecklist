@@ -140,6 +140,9 @@ describe('live updates', () => {
         assert.equal((await rename('Benni'))[1], false, 'cleo does not see the name yet');
         await ben.patch(`${base}/items/${item.id}`, { done: true });
         assert.deepEqual(await rename('ben'), [true, true]);
+        await ben.patch(`${base}/items/${item.id}`, { done: false });
+        assert.deepEqual(await rename('Benni'), [true, true], 'also for resetting');
+        await ben.patch('/api/auth/profile', { displayName: 'ben' });
     });
 
     test('invited and removed members are informed', async () => {

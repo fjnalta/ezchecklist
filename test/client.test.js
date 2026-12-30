@@ -41,7 +41,13 @@ test('checking off counts from the moment it happened, not from when it is sent'
     assert.deepEqual(shown(ops.applyOps([milk], [op])[0]), [true, null, true, doneAt]);
     assert.deepEqual(shown(ops.applyOps([milk], [op, { ...op, changes: { done: false } }])[0]), [false, null, false, null]);
     assert.deepEqual(ops.toRequest(op).body, { done: true, doneAt });
-    assert.deepEqual(ops.toRequest({ ...op, changes: { done: false } }).body, { done: false });
+    const open = { ...op, changes: { done: false } };
+    assert.deepEqual(ops.toRequest(open).body, { done: false, resetAt: doneAt });
+    assert.deepEqual(ops.toRequest({ ...op, changes: { quantity: '2' } }).body, { quantity: '2' });
+    const reset = (list, me) => ops.applyOps([milk], list, me).map((i) => [i.resetBy, i.resetByGuest, i.resetAt])[0];
+    assert.deepEqual(reset([op, open], 'Anna'), ['Anna', false, doneAt]);
+    assert.deepEqual(reset([op, open]), [null, true, doneAt]);
+    assert.deepEqual(reset([op, open, op], 'Anna'), [null, false, null]);
 });
 
 describe('moving items', () => {

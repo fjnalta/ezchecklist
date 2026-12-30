@@ -19,13 +19,21 @@ export function applyOps(items, ops, me = null) {
             const before = result[index];
             const next = { ...before, ...op.changes, pending: true };
             // Same rule as on the server: only a real change of the check mark counts.
-            if (next.done !== before.done) Object.assign(next, { doneBy: next.done ? me : null, doneByGuest: next.done && me === null, doneAt: next.done ? timeOf(op) : null });
+            if (next.done !== before.done) Object.assign(next, toggled(next.done, me, timeOf(op)));
             result[index] = next;
         } else if (op.type === 'delete' && index >= 0) {
             result = result.filter((_, i) => i !== index);
         }
     }
     return sortItems(result);
+}
+
+/** Who checked an item off or reset it, and when. Only the last of both is known. */
+function toggled(done, me, at) {
+    const actor = { by: me, guest: me === null, at };
+    const nobody = { by: null, guest: false, at: null };
+    const [d, r] = done ? [actor, nobody] : [nobody, actor];
+    return { doneBy: d.by, doneByGuest: d.guest, doneAt: d.at, resetBy: r.by, resetByGuest: r.guest, resetAt: r.at };
 }
 
 /** When the user made the change, no matter when it gets sent */
@@ -91,7 +99,8 @@ export function toRequest(op) {
     if (op.type === 'create') return { method: 'POST', path: `${base}/items`, body: { id: op.itemId, ...op.changes } };
     const path = `${base}/items/${op.itemId}`;
     if (op.type === 'delete') return { method: 'DELETE', path };
-    return { method: 'PATCH', path, body: { ...op.changes, ...(op.changes.done ? { doneAt: timeOf(op) } : {}), ...(op.expected ? { expected: op.expected } : {}) } };
+    const time = op.changes.done === undefined ? {} : { [op.changes.done ? 'doneAt' : 'resetAt']: timeOf(op) };
+    return { method: 'PATCH', path, body: { ...op.changes, ...time, ...(op.expected ? { expected: op.expected } : {}) } };
 }
 
 /**

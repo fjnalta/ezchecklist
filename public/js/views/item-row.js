@@ -3,16 +3,20 @@ import { h, icon } from '../dom.js';
 const time = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * "Abgehakt von Anna · 29.12.2026, 18:05". The name is unknown for deleted
- * accounts and not shown to guests. Nothing at all is known about restored items
- * and those checked off before version 1.4.0.
+ * "Abgehakt von Anna · 29.12.2026, 18:05", or "Zurückgesetzt von ..." for items
+ * that are open again. The name is unknown for deleted accounts and not shown to
+ * guests. Nothing at all is known about new and restored items and about changes
+ * made with an older version.
  */
-function doneText({ done, doneBy, doneByGuest, doneAt }) {
-    if (!done || !doneAt) return '';
-    const who = doneByGuest ? 'Gast' : doneBy;
+function historyText(item) {
+    const [what, by, guest, at] = item.done
+        ? ['Abgehakt', item.doneBy, item.doneByGuest, item.doneAt]
+        : ['Zurückgesetzt', item.resetBy, item.resetByGuest, item.resetAt];
+    if (!at) return '';
+    const who = guest ? 'Gast' : by;
     // Date and time stay together when the line wraps.
-    const when = time.format(new Date(doneAt)).replace(/\s/g, '\u00a0');
-    return `Abgehakt${who ? ` von ${who}` : ''} · ${when}`;
+    const when = time.format(new Date(at)).replace(/\s/g, '\u00a0');
+    return `${what}${who ? ` von ${who}` : ''} · ${when}`;
 }
 
 /**
@@ -23,7 +27,7 @@ function doneText({ done, doneBy, doneByGuest, doneAt }) {
 export function itemRow({ onToggle, onEdit, onGrab, onStep, readonly = false }) {
     const box = h('input', { type: 'checkbox', disabled: readonly, onchange: () => onToggle(box.checked) });
     const name = h('span', { class: 'name' });
-    const doneBy = h('span', { class: 'done-by' });
+    const history = h('span', { class: 'history' });
     const quantity = h('span', { class: 'quantity' });
     const edit = onEdit && !readonly && h('button', { type: 'button', class: 'icon-button', onclick: () => onEdit() }, icon('edit'));
     const grip = onGrab && !readonly && h('button', {
@@ -36,14 +40,14 @@ export function itemRow({ onToggle, onEdit, onGrab, onStep, readonly = false }) 
             onStep(step);
         },
     }, icon('grip'));
-    const el = h('li', { class: 'item' }, h('label', {}, box, h('span', { class: 'text' }, name, doneBy), quantity), edit, grip);
+    const el = h('li', { class: 'item' }, h('label', {}, box, h('span', { class: 'text' }, name, history), quantity), edit, grip);
     return {
         el,
         update(item) {
             box.checked = item.done;
             name.textContent = item.name;
-            doneBy.textContent = doneText(item);
-            doneBy.hidden = !doneBy.textContent;
+            history.textContent = historyText(item);
+            history.hidden = !history.textContent;
             quantity.textContent = item.quantity ?? '';
             quantity.hidden = !item.quantity;
             el.classList.toggle('done', item.done);
